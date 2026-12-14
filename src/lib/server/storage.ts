@@ -172,7 +172,7 @@ function toEntry({ row, made }: Resolved): Entry {
 
 /** The live revision that speaks for one entity, with the entity's first timestamp. */
 function resolveById(memexId: string, entityId: string): Resolved | undefined {
-	const row = db.get<(Revision & { made: string }) | undefined>(sql`
+	const row = db.get<Revision & { made: string }>(sql`
 		select
 			r.seq,
 			r.entity_id as entityId,
@@ -207,7 +207,7 @@ export function openQuestions(memexId: string): number {
 				where a.kind = 'memory' and a.answers = ranked.entity_id
 			)
 	`);
-	return row.count;
+	return row!.count;
 }
 
 /** One open question: the preferred one when it is still open, otherwise a random one. */
@@ -229,7 +229,7 @@ export function total(memexId: string): number {
 		from ranked
 		where rn = 1 and kind = 'memory' and deleted_at is null
 	`);
-	return row.count;
+	return row!.count;
 }
 
 /** Stores a new fact. */
@@ -409,7 +409,7 @@ export function count(memexId: string, choice: Choice = {}): number {
 		from ranked w
 		where ${conditions(choice)}
 	`);
-	return row.count;
+	return row!.count;
 }
 
 /** Most common terms across a memex's live memories and open questions, by number of entries containing each. */

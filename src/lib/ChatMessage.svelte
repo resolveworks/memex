@@ -37,8 +37,10 @@
 		{#if args.length}
 			<span class="tool-args">
 				{#each args as arg, j (arg.key)}{#if j}<span class="sep"> · </span>{/if}<span
-						class:clamp={arg.key === 'id'}>{arg.value}</span
-					>{/each}
+						class:clamp={arg.key === 'id'}
+					>
+						{arg.value}
+					</span>{/each}
 			</span>
 		{/if}
 	</div>
