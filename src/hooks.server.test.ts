@@ -6,10 +6,10 @@ import { FakeCookies } from './tests/cookies';
 
 const page = '<html lang="%lang%"><body>Memex</body></html>';
 
-/** The slice of `RequestEvent` the hook reads: cookies, request, and locals. */
-function visit(cookies: Cookies, headers: Record<string, string> = {}): RequestEvent {
+function visit(cookies: Cookies, headers: Record<string, string> = {}, route = '/'): RequestEvent {
 	return {
 		cookies,
+		route: { id: route },
 		request: new Request('http://memex.test/', { headers }),
 		locals: { locale: '' }
 	} as RequestEvent;
@@ -23,6 +23,12 @@ const resolve: Parameters<Handle>[0]['resolve'] = async (_, opts) => {
 };
 
 describe('the server handle hook', () => {
+	it('links the Memex URL to its machine-readable API description', async () => {
+		const event = visit(new FakeCookies(), {}, '/[id=uuid]');
+		const response = await handle({ event, resolve });
+		expect(response.headers.get('link')).toBe('</openapi.json>; rel="service-desc"');
+	});
+
 	it('sets the locale from the cookie, preferring it over accept-language', async () => {
 		const event = visit(new FakeCookies({ locale: 'cs' }), { 'accept-language': 'de' });
 		const response = await handle({ event, resolve });

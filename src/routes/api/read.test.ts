@@ -1,21 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { Memory } from '#lib/memory.js';
 import { create } from '#lib/server/memexes.js';
+import type { Memory, Question } from '#lib/server/schemas.js';
 import type { TermCount } from '#lib/server/storage.js';
 import { answer, forget, remember, wonder } from '#lib/server/storage.js';
-import type { Question } from '#lib/question.js';
 import { urlEvent, type ApiEvent } from '../../tests/request';
 import { thrown } from '../../tests/throws';
-import { GET as context } from './[id=uuid]/context/+server';
+import { GET as summary } from '../[id=uuid]/+server';
 import { GET as search } from './[id=uuid]/search/+server';
 
 describe('unknown memex', () => {
-	const handlers: Record<string, (event: ApiEvent) => unknown> = { search, context };
+	const handlers: Record<string, (event: ApiEvent) => unknown> = {
+		'/:id': summary,
+		'/api/:id/search': search
+	};
 	for (const [route, handler] of Object.entries(handlers)) {
-		describe(`GET /api/:id/${route}`, () => {
+		describe(`GET ${route}`, () => {
 			it('rejects an unknown memex id with 404', () => {
-				expect(thrown(() => handler(urlEvent(`/api/${route}`, randomUUID())))).toMatchObject({
+				expect(thrown(() => handler(urlEvent(route, randomUUID())))).toMatchObject({
 					status: 404,
 					body: { message: 'No such memex.' }
 				});
@@ -24,7 +26,70 @@ describe('unknown memex', () => {
 	}
 });
 
+describe('GET /:id', () => {
+	it('describes the Memex and links to the API without sending chat or entry text', async () => {
+		const id = create('Dinner plans', 'en');
+		const settled = wonder(id, 'When is sushi day?');
+		answer(id, settled.id, 'Sushi on Fridays');
+		wonder(id, 'Which sushi?');
+		forget(id, remember(id, 'Pasta on Sundays').id);
+
+		const response = await summary(urlEvent(`/${id}`, id));
+		expect(await response.json()).toEqual({
+			title: 'Dinner plans',
+			language: 'en',
+			memories: 1,
+			openQuestions: 1,
+			terms: [
+				{ term: 'sushi', count: 2 },
+				{ term: 'fridays', count: 1 }
+			],
+			openapi: 'http://memex.test/openapi.json'
+		});
+	});
+
+	it('filters terms with the memex language stopwords', async () => {
+		const id = create('Essenspläne', 'de');
+		remember(id, 'Der the Hund');
+
+		const response = await summary(urlEvent(`/${id}`, id));
+
+		const state = await response.json();
+		expect(state.terms).toEqual([
+			{ term: 'hund', count: 1 },
+			{ term: 'the', count: 1 }
+		]);
+	});
+
+	it('caps terms at 50, keeping the most common', async () => {
+		const id = create('Glossary', 'en');
+		const words = Array.from({ length: 55 }, (_, i) => `w${String(i + 1).padStart(2, '0')}`);
+		remember(id, words.join(' '));
+		remember(id, 'w03');
+
+		const response = await summary(urlEvent(`/${id}`, id));
+
+		const state = await response.json();
+		expect(state.terms).toHaveLength(50);
+		expect(state.terms[0]).toEqual({ term: 'w03', count: 2 });
+		const shown = state.terms.map((term: TermCount) => term.term);
+		expect(shown).not.toContain('w55');
+	});
+});
+
 describe('GET /api/:id/search', () => {
+	it('returns all current memories and open questions when q is omitted', async () => {
+		const id = create('Dinner plans', 'en');
+		const memory = remember(id, 'Sushi on Fridays');
+		const settled = wonder(id, 'Who is cooking?');
+		const cook = answer(id, settled.id, 'Jo is cooking');
+		const open = wonder(id, 'Which wine?');
+		forget(id, remember(id, 'Pasta on Sundays').id);
+
+		const response = await search(urlEvent(`/api/${id}/search`, id));
+		expect(await response.json()).toEqual({ memories: [cook, memory], questions: [open] });
+	});
+
 	it('unions repeated q params across memories and open questions', async () => {
 		const id = create('Dinner plans', 'en');
 		remember(id, 'Sushi on Fridays');
@@ -53,98 +118,5 @@ describe('GET /api/:id/search', () => {
 
 		const results = await response.json();
 		expect(results.memories.map((memory: Memory) => memory.text)).toEqual(['Sushi on Fridays']);
-	});
-});
-
-describe('GET /api/:id/context', () => {
-	it('returns the title, live-memory total, open question count, chosen question, and terms', async () => {
-		const id = create('Dinner plans', 'en');
-		remember(id, 'Sushi on Fridays');
-		remember(id, 'Cake on Saturdays');
-		const settled = wonder(id, 'When is sushi day?');
-		const open = wonder(id, 'Which wine with cake?');
-		answer(id, settled.id, 'Fridays');
-		const forgotten = remember(id, 'Pasta on Sundays');
-		forget(id, forgotten.id);
-
-		const response = await context(urlEvent('/api/context', id));
-
-		expect(response.status).toBe(200);
-		const state = await response.json();
-		expect(state.title).toBe('Dinner plans');
-		expect(state.memories).toBe(3);
-		expect(state.openQuestions).toBe(1);
-		expect(state.question).toMatchObject({ id: open.id, text: 'Which wine with cake?' });
-		expect(state.terms).toEqual([
-			{ term: 'cake', count: 2 },
-			{ term: 'fridays', count: 2 },
-			{ term: 'saturdays', count: 1 },
-			{ term: 'sushi', count: 1 },
-			{ term: 'wine', count: 1 }
-		]);
-	});
-
-	it('asks the question named by the question parameter', async () => {
-		const id = create('Dinner plans', 'en');
-		wonder(id, 'Which wine with cake?');
-		const wanted = wonder(id, 'When is sushi day?');
-
-		const response = await context(urlEvent(`/api/context?question=${wanted.id}`, id));
-
-		const state = await response.json();
-		expect(state.openQuestions).toBe(2);
-		expect(state.question).toMatchObject({ id: wanted.id, text: 'When is sushi day?' });
-	});
-
-	it('falls back to an open question when the named one is no longer open', async () => {
-		const id = create('Dinner plans', 'en');
-		const settled = wonder(id, 'When is sushi day?');
-		answer(id, settled.id, 'Fridays');
-		const open = wonder(id, 'Which wine with cake?');
-
-		const response = await context(urlEvent(`/api/context?question=${settled.id}`, id));
-
-		const state = await response.json();
-		expect(state.openQuestions).toBe(1);
-		expect(state.question).toMatchObject({ id: open.id, text: 'Which wine with cake?' });
-	});
-
-	it('reports no question when none is open', async () => {
-		const id = create('Dinner plans', 'en');
-		remember(id, 'Sushi on Fridays');
-
-		const response = await context(urlEvent('/api/context', id));
-
-		const state = await response.json();
-		expect(state.openQuestions).toBe(0);
-		expect(state.question).toBeUndefined();
-	});
-
-	it('filters terms with the memex language stopwords', async () => {
-		const id = create('Essenspläne', 'de');
-		remember(id, 'Der the Hund');
-
-		const response = await context(urlEvent('/api/context', id));
-
-		const state = await response.json();
-		expect(state.terms).toEqual([
-			{ term: 'hund', count: 1 },
-			{ term: 'the', count: 1 }
-		]);
-	});
-
-	it('caps terms at 50, keeping the most common', async () => {
-		const id = create('Glossary', 'en');
-		const words = Array.from({ length: 55 }, (_, i) => `w${String(i + 1).padStart(2, '0')}`);
-		remember(id, words.join(' '));
-		remember(id, 'w03');
-
-		const response = await context(urlEvent('/api/context', id));
-
-		const state = await response.json();
-		expect(state.terms).toHaveLength(50);
-		expect(state.terms[0]).toEqual({ term: 'w03', count: 2 });
-		const shown = state.terms.map((term: TermCount) => term.term);
-		expect(shown).not.toContain('w55');
 	});
 });

@@ -2,18 +2,19 @@ import { languageName } from '#lib/languages.js';
 import type { Memex } from './memexes';
 import { openQuestions, pickQuestion, terms, total, type TermCount } from './storage';
 
-export function promptContext({ id, title, language }: Memex, question?: string) {
+export function summary({ id, title, language }: Memex) {
 	return {
 		title,
+		language,
 		memories: total(id),
 		openQuestions: openQuestions(id),
-		question: pickQuestion(id, question),
 		terms: terms(id, language, 50)
 	};
 }
 
 export function greeting(memex: Memex, locale: string, questionId?: string) {
-	const { title, memories, openQuestions, question, terms } = promptContext(memex, questionId);
+	const { title, memories, openQuestions, terms } = summary(memex);
+	const question = pickQuestion(memex.id, questionId);
 	const describe = question
 		? `, what it appears to hold from the topic terms above, and what it has left unanswered. End by asking the open question ${question.id}: "${question.text}", set in bold.`
 		: ' and, from the topic terms above, what it appears to hold.';

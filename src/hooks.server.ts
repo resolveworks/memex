@@ -10,9 +10,13 @@ export const init: ServerInit = async () => {
 	process.once('sveltekit:shutdown', () => harness.close(context));
 };
 
-export const handle: Handle = ({ event, resolve }) => {
+export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.locale = readLocale(event.cookies, event.request);
-	return resolve(event, {
+	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace('%lang%', event.locals.locale)
 	});
+	if (event.route.id === '/[id=uuid]') {
+		response.headers.append('Link', '</openapi.json>; rel="service-desc"');
+	}
+	return response;
 };

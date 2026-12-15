@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { stopwords } from '#lib/languages.js';
-import type { Memory } from '#lib/memory.js';
 import { PAGE_SIZE } from '#lib/page.js';
-import type { Question } from '#lib/question.js';
 import { db } from './db';
 import { revisions } from './db/schema';
+import type { Memory, Question, SearchResults } from './schemas';
 import { tokenize } from './tokenize';
 
 type Revision = typeof revisions.$inferSelect;
@@ -356,11 +355,7 @@ export function forget(memexId: string, id: string): void {
 }
 
 /** Searches a memex's live memories and open questions; forgotten ones only when asked for. */
-export function search(
-	memexId: string,
-	queries: string[],
-	includeDeleted = false
-): { memories: Memory[]; questions: Question[] } {
+export function search(memexId: string, queries: string[], includeDeleted = false): SearchResults {
 	return {
 		memories: resolve(memexId, { kind: 'memory', includeDeleted, queries }).map(toMemory),
 		questions: resolve(memexId, { kind: 'question', includeDeleted, queries }).map(toQuestion)

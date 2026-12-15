@@ -31,6 +31,29 @@ describe('unknown memex', () => {
 	}
 });
 
+describe('invalid requests', () => {
+	it('rejects malformed JSON', async () => {
+		const id = create('Dinner plans', 'en');
+		const request = new Request('http://memex.test/api', { method: 'POST', body: '{' });
+		await expect(remember(event(request, id))).rejects.toMatchObject({ status: 400 });
+	});
+
+	it('rejects non-string facts without writing them', async () => {
+		const id = create('Dinner plans', 'en');
+		await expect(remember(event(post({ text: 42 }), id))).rejects.toMatchObject({
+			status: 400,
+			body: { message: expect.stringContaining('text') }
+		});
+		expect(list(id)).toEqual([]);
+	});
+
+	it('rejects a malformed question ID', async () => {
+		const id = create('Dinner plans', 'en');
+		const request = post({ question: 'when', text: 'Fridays' });
+		await expect(answer(event(request, id))).rejects.toMatchObject({ status: 400 });
+	});
+});
+
 describe('POST /api/:id/remember', () => {
 	it('stores the fact and returns it as 201 JSON', async () => {
 		const id = create('Dinner plans', 'en');
