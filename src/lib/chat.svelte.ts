@@ -1,98 +1,98 @@
 import { refreshAll } from '$app/navigation';
-import { page } from '$app/state';
-import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core';
-import { getAgent, greetingMessage, useSystemPrompt } from './agent';
+import type { ChatEvent, ChatKey, ChatRequest } from './chat';
+import type { Item } from './ChatMessage.svelte';
 
-export const chat = $state<{
-	messages: AgentMessage[];
-	streaming: AgentMessage | undefined;
-	busy: boolean;
-}>({ messages: [], streaming: undefined, busy: false });
+export const chat = $state<{ messages: Item[]; streaming: string; busy: boolean; key?: ChatKey }>({
+	messages: [],
+	streaming: '',
+	busy: false
+});
 
 let currentId: string | undefined;
 let currentQuestion: string | undefined;
-let currentMemexLanguage: string | undefined;
-let openToken = 0;
+let running: AbortController | undefined;
 
-/**
- * The agent lives in the browser. Create it and wire its events on first use so
- * that importing this module on the server is inert.
- */
-let agent: Agent | undefined;
-
-function active(): Agent {
-	if (agent) return agent;
-	const instance = getAgent();
-	agent = instance;
-	instance.subscribe((event) => {
-		switch (event.type) {
-			case 'agent_start':
-				chat.busy = true;
-				break;
-			case 'agent_end':
-				chat.busy = false;
-				chat.streaming = undefined;
-				// Pick up questions the run recorded or closed.
-				void refreshAll();
-				break;
-			case 'message_start':
-			case 'message_update':
-				chat.streaming = instance.state.streamingMessage;
-				break;
-			case 'message_end':
-				chat.streaming = undefined;
-				chat.messages = instance.state.messages.slice();
-				break;
-		}
-	});
-	return instance;
-}
-
-/** Starts a fresh conversation: aborts any stream in flight, then greets. */
-async function restart(memexLanguage: string, question: string | undefined): Promise<void> {
-	const instance = active();
-	const token = ++openToken;
-	if (instance.state.isStreaming) {
-		instance.abort();
-		await instance.waitForIdle();
-	}
-	if (token !== openToken) return;
-	instance.reset();
-	useSystemPrompt(memexLanguage);
-	const greeting = await greetingMessage(page.data.locale, question);
-	if (token !== openToken) return;
-	chat.messages = [];
-	chat.streaming = undefined;
-	chat.busy = false;
-	void instance.prompt(greeting);
-}
-
-/**
- * Switches to a memex, discarding the previous conversation and any stream in
- * flight. `question` names an open question for the greeting to ask; without
- * one the greeting falls back to a random open question.
- */
-export async function open(id: string, memexLanguage: string, question?: string): Promise<void> {
-	if (id === currentId && question === currentQuestion) return;
-	currentId = id;
-	currentQuestion = question;
-	currentMemexLanguage = memexLanguage;
-	await restart(memexLanguage, question);
-}
-
-/**
- * Discards the conversation with the open memex and starts over with a fresh
- * greeting; a no-op when no memex is open, since there is nothing to discard.
- */
-export async function clear(): Promise<void> {
-	if (!currentMemexLanguage) return;
-	await restart(currentMemexLanguage, undefined);
-}
-
-export async function send(text: string): Promise<void> {
-	if (chat.busy) return;
-	if (!currentMemexLanguage) throw new Error('No memex open.');
-	const instance = active();
+async function run(id: string, request: ChatRequest) {
+	const turn = new AbortController();
+	running = turn;
 	chat.busy = true;
-	void instance.prompt(text);
+	chat.streaming = '';
+	try {
+		const response = await fetch(`/api/${id}/chat`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', accept: 'application/json' },
+			body: JSON.stringify(request),
+			signal: turn.signal
+		});
+		if (!response.ok) throw new Error((await response.json()).message);
+		if (!response.body) throw new Error('Empty chat response.');
+		const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+		let buffer = '';
+		while (true) {
+			const { done, value } = await reader.read();
+			if (turn.signal.aborted) return;
+			if (done) throw new Error('Chat stream interrupted.');
+			const lines = (buffer + value).split('\n');
+			buffer = lines.pop()!;
+			for (const line of lines) {
+				const event: ChatEvent = JSON.parse(line);
+				switch (event.type) {
+					case 'chat':
+						chat.key = event.chat;
+						break;
+					case 'item':
+						chat.messages.push(event.item);
+						chat.streaming = '';
+						break;
+					case 'partial':
+						chat.streaming = event.text;
+						break;
+					case 'done':
+						void refreshAll();
+						return;
+				}
+			}
+		}
+	} catch (cause) {
+		if (!turn.signal.aborted)
+			chat.messages.push({
+				key: `error-${chat.messages.length}`,
+				kind: 'error',
+				text: String(cause)
+			});
+	} finally {
+		if (running === turn) {
+			running = undefined;
+			chat.busy = false;
+			chat.streaming = '';
+		}
+	}
+}
+
+function restart(id: string, question?: string) {
+	running?.abort();
+	const previous = currentId === id ? chat.key : undefined;
+	currentId = id;
+	chat.key = undefined;
+	chat.messages = [];
+	return run(id, { type: 'open', question, previous });
+}
+
+export async function open(id: string, question?: string) {
+	if (id === currentId && question === currentQuestion) return;
+	currentQuestion = question;
+	await restart(id, question);
+}
+
+export async function clear() {
+	// App settings can change the locale before a chat has been opened.
+	if (!currentId) return;
+	await restart(currentId);
+}
+
+export async function send(text: string) {
+	if (chat.busy) return;
+	if (!currentId || !chat.key) throw new Error('No chat open.');
+	chat.messages.push({ kind: 'user', text, key: `user-${chat.messages.length}` });
+	await run(currentId, { type: 'send', chat: chat.key, text });
 }

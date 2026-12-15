@@ -1,71 +1,24 @@
 <script lang="ts">
-	import type { AgentMessage } from '@earendil-works/pi-agent-core';
-	import { contentText } from '@earendil-works/pi-ai';
 	import { chat, clear, open, send } from '#lib/chat.svelte.js';
-	import ChatMessage, { type Item } from '#lib/ChatMessage.svelte';
+	import ChatMessage from '#lib/ChatMessage.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Footer from '#lib/components/Footer.svelte';
 	import Thinking from '#lib/components/Thinking.svelte';
 	import { t } from '#lib/i18n.js';
 
-	let { id, language, question }: { id: string; language: string; question: string | undefined } =
-		$props();
+	let { id, question }: { id: string; question: string | undefined } = $props();
 
 	let input = $state('');
 
 	$effect(() => {
-		void open(id, language, question);
+		void open(id, question);
 	});
 
-	// Committed history is immutable while a reply streams; only the streaming
-	// block below re-renders per chunk. Mirror of pi's static message components.
-	function toItems(messages: AgentMessage[]): Item[] {
-		const items: Item[] = [];
-		for (const message of messages) {
-			if (message.role === 'user') {
-				items.push({
-					key: `user-${message.timestamp}`,
-					kind: 'user',
-					text: contentText(message.content)
-				});
-			} else if (message.role === 'assistant') {
-				const text = contentText(message.content);
-				if (text) items.push({ key: `assistant-${message.timestamp}`, kind: 'assistant', text });
-				if (message.stopReason === 'error' && message.errorMessage) {
-					items.push({
-						key: `error-${message.timestamp}`,
-						kind: 'error',
-						text: message.errorMessage
-					});
-				}
-				for (const part of message.content) {
-					if (part.type === 'toolCall') {
-						items.push({
-							key: `tool-${part.id}`,
-							kind: 'tool',
-							name: part.name,
-							args: Object.entries(part.arguments).map(([key, value]) => ({
-								key,
-								value: Array.isArray(value) ? value.join(' · ') : String(value)
-							}))
-						});
-					}
-				}
-			}
-		}
-		return items;
-	}
-
-	let items = $derived(toItems(chat.messages));
-	// The greeting is a user-shaped trigger to the model, so only a real user turn
-	// means the person has actually written something worth clearing.
-	let hasConversation = $derived(chat.messages.some((message) => message.role === 'user'));
-
-	const streamText = $derived.by(() => {
-		const message = chat.streaming;
-		if (!message || message.role !== 'assistant') return '';
-		return contentText(message.content);
-	});
+	let items = $derived(chat.messages);
+	let hasConversation = $derived(
+		items.some((item) => item.kind === 'user' || item.kind === 'error')
+	);
+	const streamText = $derived(chat.streaming);
 	const thinking = $derived(chat.busy && !streamText);
 
 	let viewport = $state<HTMLDivElement>();
@@ -79,7 +32,7 @@
 	}
 
 	$effect(() => {
-		void items;
+		void items.length;
 		void thinking;
 		void streamText;
 		if (pinned && viewport) viewport.scrollTop = viewport.scrollHeight;
@@ -87,7 +40,7 @@
 
 	function submit() {
 		const text = input.trim();
-		if (!text || chat.busy) return;
+		if (!text || chat.busy || !chat.key) return;
 		input = '';
 		pinned = true;
 		send(text);
@@ -137,7 +90,7 @@
 		>
 			<textarea bind:value={input} onkeydown={onKeydown} placeholder={t('chat.placeholder')}
 			></textarea>
-			<Button icon type="submit" disabled={chat.busy} aria-label={t('chat.send')}>
+			<Button icon type="submit" disabled={chat.busy || !chat.key} aria-label={t('chat.send')}>
 				<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
 					<line x1="12" y1="19" x2="12" y2="5" />
 					<polyline points="6 11 12 5 18 11" />

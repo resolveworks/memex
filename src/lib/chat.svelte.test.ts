@@ -1,255 +1,92 @@
-import type { Agent, AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core';
-import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from '../tests/app-state';
+import type { ChatEvent } from './chat';
+import { useFetchMock } from '../tests/fetch';
 
-vi.mock('$app/state', () => ({ page }));
 vi.mock('$app/navigation', () => ({ refreshAll: vi.fn() }));
-
-/**
- * A controllable stand-in for the agent: tests act on the store, then feed it
- * events through `emit`. The double keeps `state` coherent the way the real
- * agent does, so the store always sees a plausible transcript.
- */
-const fake = vi.hoisted(() => {
-	type Listener = (event: AgentEvent) => void;
-
-	/** The slice of agent state the store reads back on every event. */
-	const state = {
-		systemPrompt: undefined as string | undefined,
-		messages: [] as AgentMessage[],
-		streamingMessage: undefined as AgentMessage | undefined,
-		isStreaming: false
-	};
-
-	const listeners = new Set<Listener>();
-
-	/** Delivers an event after applying the run-state transition it stands for. */
-	function emit(event: AgentEvent): void {
-		switch (event.type) {
-			case 'agent_start':
-				state.isStreaming = true;
-				break;
-			case 'agent_end':
-				state.isStreaming = false;
-				state.streamingMessage = undefined;
-				state.messages = event.messages;
-				break;
-			case 'message_start':
-			case 'message_update':
-				state.streamingMessage = event.message;
-				break;
-			case 'message_end':
-				state.streamingMessage = undefined;
-				state.messages = [...state.messages, event.message];
-				break;
-		}
-		for (const listener of listeners) listener(event);
-	}
-
-	/** The greeting the mocked `greetingMessage` hands the store. */
-	const greeting: AgentMessage = {
-		role: 'greeting',
-		context: 'Store context.',
-		content: [{ type: 'text', text: 'The user has opened this memex.' }],
-		timestamp: 0
-	};
-
-	const agent = {
-		subscribe(listener: Listener) {
-			listeners.add(listener);
-			return () => {
-				listeners.delete(listener);
-			};
-		},
-		prompt: vi.fn((input: AgentMessage | AgentMessage[] | string) => {
-			const batch =
-				typeof input === 'string'
-					? [{ role: 'user' as const, content: input, timestamp: 0 }]
-					: Array.isArray(input)
-						? input
-						: [input];
-			state.messages = [...state.messages, ...batch];
-			state.isStreaming = true;
-		}),
-		reset: vi.fn(() => {
-			state.messages = [];
-			state.streamingMessage = undefined;
-			state.isStreaming = false;
-		}),
-		abort: vi.fn(),
-		waitForIdle: vi.fn(async () => {}),
-		state
-	};
-
-	const useSystemPrompt = vi.fn((memexLanguage: string) => {
-		state.systemPrompt = memexLanguage;
-	});
-	const greetingMessage = vi.fn(async () => greeting);
-
-	return { agent, emit, greeting, greetingMessage, listeners, state, useSystemPrompt };
-});
-
-vi.mock('#lib/agent.js', () => ({
-	getAgent: () => fake.agent as unknown as Agent,
-	greetingMessage: fake.greetingMessage,
-	useSystemPrompt: fake.useSystemPrompt
-}));
-
-/** An assistant turn — finished or still streaming — as the model produces it. */
-function assistant(text: string): Extract<AgentMessage, { role: 'assistant' }> {
-	return {
-		role: 'assistant',
-		content: [{ type: 'text', text }],
-		api: 'deepseek',
-		provider: 'deepseek',
-		model: 'deepseek-chat',
-		usage: {
-			input: 1,
-			output: 1,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 2,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
-		},
-		stopReason: 'stop',
-		timestamp: 0
-	};
+const fetchMock = useFetchMock();
+const key = { id: 42, token: 'private' };
+const greeting: ChatEvent = { type: 'chat', chat: key };
+function item(text: string): ChatEvent {
+	return { type: 'item', item: { key: text, kind: 'assistant', text } };
 }
-
-/** The `message_update` event carrying a text delta of a streaming turn. */
-function textDelta(
-	message: Extract<AgentMessage, { role: 'assistant' }>,
-	delta: string
-): AgentEvent {
-	return {
-		type: 'message_update',
-		message,
-		assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta, partial: message }
-	};
+function response(...events: ChatEvent[]) {
+	return new Response([...events, { type: 'done' }].map((e) => JSON.stringify(e) + '\n').join(''));
 }
-
-let store: typeof import('#lib/chat.svelte.js');
-
+let store: typeof import('./chat.svelte.js');
 beforeEach(async () => {
-	vi.clearAllMocks();
-	fake.listeners.clear();
-	fake.state.systemPrompt = undefined;
-	fake.state.messages = [];
-	fake.state.streamingMessage = undefined;
-	fake.state.isStreaming = false;
-	page.data.locale = 'sv';
-	// The store keeps its open memex in module state; reimport for a fresh one.
 	vi.resetModules();
-	store = await import('#lib/chat.svelte.js');
-	flushSync();
+	store = await import('./chat.svelte.js');
 });
 
-describe('open', () => {
-	it('resets the agent, sets the system prompt, and greets in the ui language', async () => {
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de');
-		flushSync();
-
-		expect(fake.agent.reset).toHaveBeenCalledTimes(1);
-		expect(fake.useSystemPrompt).toHaveBeenCalledTimes(1);
-		expect(fake.useSystemPrompt).toHaveBeenCalledWith('de');
-		expect(fake.greetingMessage).toHaveBeenCalledWith('sv', undefined);
-		expect(fake.agent.prompt).toHaveBeenCalledTimes(1);
-		expect(fake.agent.prompt).toHaveBeenCalledWith(fake.greeting);
+describe('chat', () => {
+	it('opens the selected question only once and sends just the new turn and chat key', async () => {
+		fetchMock
+			.mockResolvedValueOnce(response(greeting, item('Hej!')))
+			.mockResolvedValueOnce(response(item('Great.')));
+		await store.open('one', 'q1');
+		await store.open('one', 'q1');
+		await store.send('Tea.');
+		expect(
+			fetchMock.mock.calls.map(([url, options]) => [url, JSON.parse(String(options?.body))])
+		).toEqual([
+			['/api/one/chat', { type: 'open', question: 'q1' }],
+			['/api/one/chat', { type: 'send', chat: key, text: 'Tea.' }]
+		]);
+		expect(store.chat.messages.map((m) => m.text)).toEqual(['Hej!', 'Tea.', 'Great.']);
 	});
-
-	it('greets with the question the caller names', async () => {
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de', 'q1');
-		flushSync();
-
-		expect(fake.greetingMessage).toHaveBeenCalledWith('sv', 'q1');
-	});
-
-	it('does not greet again when the same memex stays open', async () => {
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de');
-		fake.agent.reset.mockClear();
-		fake.useSystemPrompt.mockClear();
-		fake.agent.prompt.mockClear();
-
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de');
-
-		expect(fake.agent.reset).not.toHaveBeenCalled();
-		expect(fake.useSystemPrompt).not.toHaveBeenCalled();
-		expect(fake.agent.prompt).not.toHaveBeenCalled();
-	});
-});
-
-describe('clear', () => {
-	it('restarts the greeting for the open memex', async () => {
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de');
-		fake.agent.reset.mockClear();
-		fake.agent.prompt.mockClear();
-
-		await store.clear();
-
-		expect(fake.agent.reset).toHaveBeenCalledTimes(1);
-		expect(fake.useSystemPrompt).toHaveBeenCalledWith('de');
-		expect(fake.agent.prompt).toHaveBeenCalledTimes(1);
-		expect(fake.agent.prompt).toHaveBeenCalledWith(fake.greeting);
-	});
-});
-
-describe('send', () => {
-	it('ignores messages while the agent is busy', async () => {
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de');
-		fake.emit({ type: 'agent_start' });
-		flushSync();
+	it('displays partial lines across chunks and discards a late response on clear', async () => {
+		let controller!: ReadableStreamDefaultController<Uint8Array>;
+		const stream = new ReadableStream<Uint8Array>({
+			start(c) {
+				controller = c;
+			}
+		});
+		fetchMock
+			.mockResolvedValueOnce(response(greeting, item('Welcome')))
+			.mockResolvedValueOnce(new Response(stream))
+			.mockResolvedValueOnce(
+				response({ type: 'chat', chat: { id: 99, token: 'new' } }, item('Fresh'))
+			);
+		await store.open('one');
+		const sent = store.send('Question');
+		await store.send('ignored');
+		const bytes = new TextEncoder().encode('{"type":"partial","text":"hé"}\n');
+		controller.enqueue(bytes.slice(0, -4));
+		controller.enqueue(bytes.slice(-4));
+		await vi.waitFor(() => expect(store.chat.streaming).toBe('hé'));
 		expect(store.chat.busy).toBe(true);
-
-		await store.send('remember this');
-		expect(fake.agent.prompt).toHaveBeenCalledTimes(1);
-
-		fake.emit({ type: 'agent_end', messages: [...fake.state.messages] });
-		flushSync();
-
-		await store.send('remember this');
-		expect(fake.agent.prompt).toHaveBeenCalledWith('remember this');
-	});
-});
-
-describe('chat state', () => {
-	it('stays busy and mirrors the streaming message until the run ends', async () => {
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de');
-		const reply = assistant('Hej');
-		const longer = assistant('Hej på dig');
-
-		fake.emit({ type: 'agent_start' });
-		flushSync();
-		expect(store.chat.busy).toBe(true);
-
-		fake.emit({ type: 'message_start', message: reply });
-		fake.emit(textDelta(reply, 'Hej'));
-		flushSync();
-		expect(store.chat.streaming).toEqual(reply);
-
-		fake.emit(textDelta(longer, ' på dig'));
-		flushSync();
-		expect(store.chat.streaming).toEqual(longer);
-
-		fake.emit({ type: 'agent_end', messages: [...fake.state.messages] });
-		flushSync();
+		const cleared = store.clear();
+		expect(store.chat.messages).toHaveLength(0);
+		controller.enqueue(new TextEncoder().encode(JSON.stringify(item('late')) + '\n'));
+		controller.close();
+		await Promise.all([cleared, sent]);
+		expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({
+			type: 'open',
+			previous: key
+		});
+		expect(store.chat.messages.map((m) => m.text)).toEqual(['Fresh']);
 		expect(store.chat.busy).toBe(false);
-		expect(store.chat.streaming).toBeUndefined();
+		expect(store.chat.streaming).toBe('');
 	});
-
-	it('reflects a finished exchange in the transcript', async () => {
-		await store.open('9e107669-c4b1-4380-a20b-1f3e6c8b9c2d', 'de');
-		const reply = assistant('Hej! Vad vill du spara?');
-
-		fake.emit({ type: 'agent_start' });
-		fake.emit({ type: 'message_start', message: reply });
-		fake.emit(textDelta(reply, 'Hej!'));
-		fake.emit({ type: 'message_end', message: reply });
-		fake.emit({ type: 'agent_end', messages: [...fake.state.messages] });
-		flushSync();
-
-		expect(store.chat.messages).toEqual([fake.greeting, reply]);
-		expect(store.chat.streaming).toBeUndefined();
+	it('does not send credentials from the last memex when switching', async () => {
+		fetchMock
+			.mockResolvedValueOnce(response(greeting, item('One')))
+			.mockResolvedValueOnce(response(greeting, item('Two')));
+		await store.open('one');
+		await store.open('two');
+		expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ type: 'open' });
+		expect(store.chat.messages.map((m) => m.text)).toEqual(['Two']);
+	});
+	it('shows rejected turns as errors and releases the composer', async () => {
+		fetchMock
+			.mockResolvedValueOnce(response(greeting, item('Welcome')))
+			.mockResolvedValueOnce(Response.json({ message: 'Too long.' }, { status: 413 }));
+		await store.open('one');
+		await store.send('Long message');
+		expect(store.chat.messages.at(-1)).toMatchObject({
+			kind: 'error',
+			text: expect.stringContaining('Too long.')
+		});
 		expect(store.chat.busy).toBe(false);
 	});
 });

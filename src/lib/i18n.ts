@@ -12,10 +12,7 @@ export function t(key: MessageKey): string {
 	return value;
 }
 
-/** The language's own name, e.g. "Deutsch", so speakers can find it in the list. */
-export function languageName(code: string): string {
-	return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
-}
+export { languageName } from './languages';
 
 /** An ISO timestamp in the current locale, e.g. "3 Nov 2025". */
 export function formatDate(iso: string): string {
