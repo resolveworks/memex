@@ -3,6 +3,17 @@
 Memex is a deliberately minimal browser chat agent. "Dumb and simple" is a
 design goal — resist scope creep.
 
+## Upstream ownership
+
+Implement only what’s specific to Memex. Prefer the standard APIs and defaults
+of Pi Durable, SvelteKit, Svelte and the web platform, including experimental
+APIs when they fit. Don’t duplicate their state, lifecycle, streaming,
+scheduling, persistence or recovery.
+
+Check the installed version’s docs and implementation before building a custom
+mechanism. Investigate suspected upstream defects there first. Keep exceptions
+narrow and explain the concrete Memex requirement behind them.
+
 ## Commands
 
 - `pnpm install` — install deps.
@@ -24,7 +35,8 @@ Never commit or log `DEEPSEEK_API_KEY`. `.env` is gitignored; keep it that way.
 ## Testing
 
 Test behaviour, not implementation: assert observable results through public
-interfaces, not private helpers or call order.
+interfaces, not private helpers or call order. Trust upstream to test its
+documented behaviour. Test what Memex decides at the boundary.
 
 - Vitest, split into a `server` project (node) and a `client` project (jsdom +
   `@testing-library/svelte`).
@@ -38,7 +50,5 @@ interfaces, not private helpers or call order.
   `spacy/lang/<lang>/stop_words.py` (contraction forms included). Don't hand-edit
   or "fix" them.
 - Installed `node_modules/@earendil-works/*` `.d.ts` files are the API source
-  of truth (installed 0.85.1).
-- `~/Projects/pi` is the dev repo at a newer version — consult it for concepts,
-  but installed code wins on any discrepancy.
+  of truth. `~/Projects/pi` may be ahead of the installed version.
 - Svelte: `~/Projects/svelte`. SvelteKit: `~/Projects/kit`.

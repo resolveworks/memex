@@ -1,120 +1,165 @@
 import { randomUUID } from 'node:crypto';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import {
+	configure,
 	ConversationBusy,
 	createRegistry,
 	defineExtension,
+	GenerationTask,
 	Harness,
-	type Conversation,
-	type ConversationId,
-	type Submission
+	hook,
+	section,
+	type ConversationId
 } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
-import { error } from '@sveltejs/kit';
-import { MAX_USER_MESSAGES } from '$app/env/private';
-import type { ChatKey, ChatRequest } from '#lib/chat.js';
+import { error, type Cookies } from '@sveltejs/kit';
+import { MAX_MESSAGE_WORDS, MAX_USER_MESSAGES } from '$app/env/private';
 import { ChatDoc } from './chat-doc';
 import { models } from './llm';
-import type { Memex } from './memexes';
-import { greeting } from './prompt';
+import { requireMemex } from './memexes';
+import { greeting, systemPrompt } from './prompt';
 import { tools } from './tools';
 
-let instance: Promise<Harness> | undefined;
+const session = 'chat-session';
+let harness: Harness;
 
-async function start() {
+const memex = defineExtension({
+	name: 'memex',
+	tools,
+	sections: [
+		section(
+			'memex',
+			async ({ read, conversationId }, ctx) => {
+				const chat = await read.snapshot(ChatDoc, conversationId, ctx);
+				if (!chat) throw new Error('Chat has no memex.');
+				return systemPrompt(requireMemex(chat.memexId).language);
+			},
+			{ tag: false }
+		)
+	],
+	hooks: [
+		hook(GenerationTask, {
+			// The opening instruction belongs in the archive, not in subsequent model requests.
+			async beforeRequest({ messages }, api, ctx) {
+				const chat = await api.snapshot(ChatDoc, api.conversationId, ctx);
+				if (!chat?.messages) return;
+				const [opening] = (await api.entries({ order: 'ascending' }, 1, undefined, ctx)).items;
+				const trigger = opening.model?.[0];
+				if (opening.kind !== 'memex.greeting' || trigger?.role !== 'user') return;
+				return {
+					messages: messages.filter(
+						(m) =>
+							!(
+								m.role === 'user' &&
+								m.timestamp === trigger.timestamp &&
+								m.content === trigger.content
+							)
+					)
+				};
+			}
+		})
+	]
+});
+
+export async function start() {
 	const registry = createRegistry();
-	registry.install(defineExtension({ name: 'memex', tools }));
+	registry.install(memex);
 	const storage = await openNodeSqliteStorage('data/conversations.db');
-	const harness = await Harness.open(storage, { models, registry }, context);
+	harness = await Harness.open(
+		storage,
+		{
+			models,
+			registry,
+			// Diagnostics may include private messages or provider credentials.
+			onReport: ({ kind }) => console.error('Memex Durable:', kind)
+		},
+		context
+	);
 	harness.resume();
 	return harness;
 }
 
-export function agent() {
-	return (instance ??= start());
+export type Chat = { memexId: string; id: number };
+export type Opening = { memexId: string; question?: string; previous?: number };
+
+function check(chat: { memexId: string; token: string } | undefined, ref: Chat, cookies: Cookies) {
+	if (!chat || chat.memexId !== ref.memexId || !chat.token || chat.token !== cookies.get(session))
+		error(404, 'No such chat.');
 }
 
-async function existing(harness: Harness, memexId: string, key: ChatKey) {
-	const id = key.id as ConversationId;
-	const doc = await harness.snapshot(ChatDoc, id, context);
-	if (!doc || doc.memexId !== memexId || !doc.token || doc.token !== key.token)
-		error(404, 'No such chat.');
+export async function existing(ref: Chat, cookies: Cookies) {
+	if (typeof ref?.memexId !== 'string' || !Number.isSafeInteger(ref.id) || ref.id < 1)
+		error(400, 'Invalid chat.');
+	const id = ref.id as ConversationId;
+	check(await harness.snapshot(ChatDoc, id, context), ref, cookies);
 	const conversation = await harness.conversation(id, context);
 	if (!conversation) error(404, 'No such chat.');
 	return conversation;
 }
 
-export interface Turn {
-	harness: Harness;
-	conversation: Conversation;
-	key: ChatKey;
-	content: string;
-	opening: boolean;
-}
-
-export async function prepare(memex: Memex, locale: string, request: ChatRequest): Promise<Turn> {
-	const harness = await agent();
-	if (request.type === 'send') {
-		const conversation = await existing(harness, memex.id, request.chat);
-		return { harness, conversation, key: request.chat, content: request.text, opening: false };
-	}
-	if (request.previous) {
-		const previous = await existing(harness, memex.id, request.previous);
-		await previous.commit(async (tx) => {
-			(await tx.doc(ChatDoc, previous.id)).token = '';
+export async function openChat(input: Opening, cookies: Cookies, locale: string): Promise<Chat> {
+	if (
+		typeof input?.memexId !== 'string' ||
+		(input.question !== undefined && typeof input.question !== 'string')
+	)
+		error(400, 'Invalid chat.');
+	const { memexId, question, previous } = input;
+	const store = requireMemex(memexId);
+	if (previous !== undefined) {
+		const ref = { memexId, id: previous };
+		const old = await existing(ref, cookies);
+		await old.commit(async (tx) => {
+			const chat = await tx.doc(ChatDoc, old.id);
+			check(chat, ref, cookies);
+			chat.token = '';
 		}, context);
-		await previous.abort(context);
+		await old.abort(context);
 	}
-	const { instructions, trigger } = greeting(memex, locale, request.question);
-	const token = randomUUID();
+	let token = cookies.get(session);
+	if (!token) {
+		token = randomUUID();
+		cookies.set(session, token, { path: '/', httpOnly: true });
+	}
+	const { instructions, trigger } = greeting(store, locale, question);
 	const conversation = await harness.createConversation(
 		{
 			ownership: { kind: 'ownerless' },
-			agent: { model: { provider: 'deepseek', modelId: 'deepseek-flash' }, instructions },
+			agent: {
+				model: { provider: 'deepseek', modelId: 'deepseek-flash' },
+				instructions,
+				tools: []
+			},
 			init: async (tx, id) => {
 				const chat = await tx.doc(ChatDoc, id);
-				chat.memexId = memex.id;
+				chat.memexId = memexId;
 				chat.token = token;
 			}
 		},
 		context
 	);
-	return {
-		harness,
-		conversation,
-		key: { id: conversation.id, token },
-		content: trigger,
-		opening: true
-	};
+	await conversation.submit(
+		{ type: 'input', content: trigger, entry: { kind: 'memex.greeting' } },
+		context
+	);
+	return { memexId, id: conversation.id };
 }
 
-/** Count only real user turns, in the same commit that accepts the input. */
-export async function submit({
-	harness,
-	conversation,
-	key,
-	content,
-	opening
-}: Turn): Promise<Submission> {
+export async function sendMessage(input: Chat & { text: string }, cookies: Cookies) {
+	if (typeof input?.text !== 'string' || !input.text.trim()) error(400, 'Invalid chat message.');
+	if (input.text.trim().split(/\s+/).length > Number(MAX_MESSAGE_WORDS))
+		error(413, `A message can hold at most ${MAX_MESSAGE_WORDS} words.`);
+	const conversation = await existing(input, cookies);
 	try {
-		const id = await conversation.commit(async (tx) => {
+		await conversation.commit(async (tx) => {
 			const chat = await tx.doc(ChatDoc, conversation.id);
-			if (chat.token !== key.token) error(404, 'No such chat.');
-			if (!opening) {
-				if (chat.messages >= Number(MAX_USER_MESSAGES))
-					error(429, `A chat can hold at most ${MAX_USER_MESSAGES} messages.`);
-				chat.messages++;
-			}
-			return conversation.admit(tx, {
-				type: 'input',
-				content,
-				whenBusy: 'reject',
-				entry: opening ? { kind: 'memex.greeting' } : undefined
-			});
+			check(chat, input, cookies);
+			if (chat.messages >= Number(MAX_USER_MESSAGES))
+				error(429, `A chat can hold at most ${MAX_USER_MESSAGES} messages.`);
+			// Only a real user turn can enable tools. A rejected input rolls this back too.
+			if (!chat.messages) await configure(tx, conversation.id, { tools: null });
+			chat.messages++;
+			await conversation.admit(tx, { type: 'input', content: input.text, whenBusy: 'reject' });
 		}, context);
-		const submission = await harness.submission(id, context);
-		if (!submission) throw new Error('Missing chat submission.');
-		return submission;
 	} catch (cause) {
 		if (cause instanceof ConversationBusy) error(409, 'Chat is busy.');
 		throw cause;

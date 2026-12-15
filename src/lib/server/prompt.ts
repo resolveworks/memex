@@ -18,7 +18,6 @@ export function greeting(memex: Memex, locale: string, questionId?: string) {
 		? `, what it appears to hold from the topic terms above, and what it has left unanswered. End by asking the open question ${question.id}: "${question.text}", set in bold.`
 		: ' and, from the topic terms above, what it appears to hold.';
 	const instructions = [
-		systemPrompt(memex.language),
 		`This memex is titled "${title}". Today is ${new Date().toISOString().slice(0, 10)}. It holds ${memories} memories and ${openQuestions} open questions.`,
 		termsSection(terms)
 	].join('\n\n');
@@ -26,7 +25,7 @@ export function greeting(memex: Memex, locale: string, questionId?: string) {
 	return { instructions, trigger };
 }
 
-function systemPrompt(memexLanguage: string): string {
+export function systemPrompt(memexLanguage: string): string {
 	const memexLanguageName = languageName(memexLanguage);
 	return `# Identity
 

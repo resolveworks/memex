@@ -5,6 +5,8 @@
 		text?: string;
 		/** Tool name, when kind is "tool". */
 		name?: string;
+		status?: 'running' | 'done' | 'failed';
+		entityId?: string;
 		args?: { key: string; value: string }[];
 	};
 </script>
@@ -21,19 +23,25 @@
 		text = '',
 		name = '',
 		args = [],
+		status,
 		streaming = false
 	}: {
 		kind: Item['kind'];
 		text?: string;
 		name?: string;
 		args?: Item['args'];
+		status?: Item['status'];
 		streaming?: boolean;
 	} = $props();
 </script>
 
 {#if kind === 'tool'}
-	<div class="tool">
-		<span class="tool-name">{name}</span>
+	<div class="tool" class:failed={status === 'failed'} aria-busy={status === 'running'}>
+		<span class="tool-name">
+			{name}{#if status === 'running'}…{:else if status === 'failed'}
+				✗{:else if status === 'done'}
+				✓{/if}
+		</span>
 		{#if args.length}
 			<span class="tool-args">
 				{#each args as arg, j (arg.key)}{#if j}<span class="sep"> · </span>{/if}<span
@@ -196,6 +204,10 @@
 		background: var(--surface);
 		font-size: 0.75rem;
 		color: var(--muted);
+	}
+
+	.tool.failed .tool-name {
+		color: var(--danger);
 	}
 
 	.tool-name {

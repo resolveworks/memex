@@ -14,8 +14,8 @@ async function memexId(api: ToolExecutionApi, context: Context): Promise<string>
 	return chat.memexId;
 }
 
-function output(text: string): ToolExecutionResult {
-	return { output: [{ type: 'text', text }] };
+function output(text: string, entityId?: string): ToolExecutionResult {
+	return { output: [{ type: 'text', text }], details: entityId ? { entityId } : null };
 }
 
 function line(kind: storage.Kind, item: { id: string; updatedAt: string; text: string }): string {
@@ -33,7 +33,7 @@ const remember = defineTool({
 	}),
 	execute: async ({ text }, api, context) => {
 		const memory = storage.remember(await memexId(api, context), text);
-		return output(`Remembered ${memory.id}.`);
+		return output(`Remembered ${memory.id}.`, memory.id);
 	}
 });
 
@@ -45,7 +45,7 @@ const wonder = defineTool({
 	}),
 	execute: async ({ text }, api, context) => {
 		const question = storage.wonder(await memexId(api, context), text);
-		return output(`Recorded question ${question.id}.`);
+		return output(`Recorded question ${question.id}.`, question.id);
 	}
 });
 
@@ -60,7 +60,7 @@ const answer = defineTool({
 	}),
 	execute: async ({ question, text }, api, context) => {
 		const memory = storage.answer(await memexId(api, context), question, text);
-		return output(`Answered question ${question}: remembered ${memory.id}.`);
+		return output(`Answered question ${question}: remembered ${memory.id}.`, memory.id);
 	}
 });
 
@@ -78,7 +78,7 @@ const revise = defineTool({
 	}),
 	execute: async ({ id, text }, api, context) => {
 		storage.revise(await memexId(api, context), id, text);
-		return output(`Revised ${id}.`);
+		return output(`Revised ${id}.`, id);
 	}
 });
 
@@ -92,12 +92,13 @@ const forget = defineTool({
 	}),
 	execute: async ({ id }, api, context) => {
 		storage.forget(await memexId(api, context), id);
-		return output(`Forgot ${id}.`);
+		return output(`Forgot ${id}.`, id);
 	}
 });
 
 const search = defineTool({
 	name: 'search',
+	replay: 'safe',
 	description:
 		'Return every memory and open question containing any word in any of the queries. Put every angle into one call: distinctive words, key words, synonyms, broader and narrower terms. No hits: reword and search again.',
 	parameters: Type.Object({

@@ -1,98 +1,64 @@
-import { refreshAll } from '$app/navigation';
-import type { ChatEvent, ChatKey, ChatRequest } from './chat';
-import type { Item } from './ChatMessage.svelte';
+import { isHttpError } from '@sveltejs/kit';
+import * as remote from './chat.remote';
 
-export const chat = $state<{ messages: Item[]; streaming: string; busy: boolean; key?: ChatKey }>({
-	messages: [],
-	streaming: '',
-	busy: false
-});
+let current: { memexId: string; question?: string } | undefined;
+let ref = $state.raw<Awaited<ReturnType<typeof remote.open>>>();
+let failure = $state<string>();
+const live = $derived(ref && remote.transcript(ref));
 
-let currentId: string | undefined;
-let currentQuestion: string | undefined;
-let running: AbortController | undefined;
+export const chat = {
+	get messages() {
+		return live?.current?.messages ?? [];
+	},
+	get streaming() {
+		return live?.current?.streaming ?? '';
+	},
+	get error() {
+		return failure ?? live?.error?.message;
+	},
+	get busy() {
+		return !!(remote.open.pending || remote.send.pending || live?.loading || live?.current?.busy);
+	},
+	get ready() {
+		return !!live?.current && !live.error && !this.busy;
+	}
+};
 
-async function run(id: string, request: ChatRequest) {
-	const turn = new AbortController();
-	running = turn;
-	chat.busy = true;
-	chat.streaming = '';
+function reason(cause: unknown) {
+	return isHttpError(cause) ? cause.body.message : String(cause);
+}
+
+async function restart(memexId: string, question?: string) {
+	const previous = ref?.memexId === memexId ? ref.id : undefined;
+	const opening = { memexId, question };
+	current = opening;
+	ref = undefined;
+	failure = undefined;
 	try {
-		const response = await fetch(`/api/${id}/chat`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', accept: 'application/json' },
-			body: JSON.stringify(request),
-			signal: turn.signal
-		});
-		if (!response.ok) throw new Error((await response.json()).message);
-		if (!response.body) throw new Error('Empty chat response.');
-		const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-		let buffer = '';
-		while (true) {
-			const { done, value } = await reader.read();
-			if (turn.signal.aborted) return;
-			if (done) throw new Error('Chat stream interrupted.');
-			const lines = (buffer + value).split('\n');
-			buffer = lines.pop()!;
-			for (const line of lines) {
-				const event: ChatEvent = JSON.parse(line);
-				switch (event.type) {
-					case 'chat':
-						chat.key = event.chat;
-						break;
-					case 'item':
-						chat.messages.push(event.item);
-						chat.streaming = '';
-						break;
-					case 'partial':
-						chat.streaming = event.text;
-						break;
-					case 'done':
-						void refreshAll();
-						return;
-				}
-			}
-		}
+		const opened = await remote.open({ ...opening, previous });
+		if (current === opening) ref = opened;
 	} catch (cause) {
-		if (!turn.signal.aborted)
-			chat.messages.push({
-				key: `error-${chat.messages.length}`,
-				kind: 'error',
-				text: String(cause)
-			});
-	} finally {
-		if (running === turn) {
-			running = undefined;
-			chat.busy = false;
-			chat.streaming = '';
-		}
+		if (current === opening) failure = reason(cause);
 	}
 }
 
-function restart(id: string, question?: string) {
-	running?.abort();
-	const previous = currentId === id ? chat.key : undefined;
-	currentId = id;
-	chat.key = undefined;
-	chat.messages = [];
-	return run(id, { type: 'open', question, previous });
-}
-
 export async function open(id: string, question?: string) {
-	if (id === currentId && question === currentQuestion) return;
-	currentQuestion = question;
+	if (current?.memexId === id && current.question === question) return;
 	await restart(id, question);
 }
 
 export async function clear() {
-	// App settings can change the locale before a chat has been opened.
-	if (!currentId) return;
-	await restart(currentId);
+	// The locale can change before a chat has been opened.
+	if (current) await restart(current.memexId);
 }
 
 export async function send(text: string) {
-	if (chat.busy) return;
-	if (!currentId || !chat.key) throw new Error('No chat open.');
-	chat.messages.push({ kind: 'user', text, key: `user-${chat.messages.length}` });
-	await run(currentId, { type: 'send', chat: chat.key, text });
+	if (!ref) throw new Error('No chat open.');
+	const target = ref;
+	failure = undefined;
+	try {
+		await remote.send({ ...target, text });
+	} catch (cause) {
+		if (target === ref) failure = reason(cause);
+	}
 }

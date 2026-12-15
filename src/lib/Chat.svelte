@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { chat, clear, open, send } from '#lib/chat.svelte.js';
 	import ChatMessage from '#lib/ChatMessage.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -11,7 +12,8 @@
 	let input = $state('');
 
 	$effect(() => {
-		void open(id, question);
+		const target = { id, question };
+		untrack(() => void open(target.id, target.question));
 	});
 
 	let items = $derived(chat.messages);
@@ -40,7 +42,7 @@
 
 	function submit() {
 		const text = input.trim();
-		if (!text || chat.busy || !chat.key) return;
+		if (!text || !chat.ready) return;
 		input = '';
 		pinned = true;
 		send(text);
@@ -58,7 +60,13 @@
 	<div class="messages" bind:this={viewport} onscroll={onScroll}>
 		<div class="thread stack">
 			{#each items as item (item.key)}
-				<ChatMessage kind={item.kind} text={item.text} name={item.name} args={item.args} />
+				<ChatMessage
+					kind={item.kind}
+					text={item.text}
+					name={item.name}
+					args={item.args}
+					status={item.status}
+				/>
 			{/each}
 			{#if streamText}
 				<ChatMessage kind="assistant" text={streamText} streaming />
@@ -66,7 +74,10 @@
 			{#if thinking}
 				<Thinking />
 			{/if}
-			{#if hasConversation}
+			{#if chat.error}
+				<ChatMessage kind="error" text={chat.error} />
+			{/if}
+			{#if hasConversation || chat.error}
 				<div class="clear">
 					<Button type="button" onclick={clear}>
 						<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -90,7 +101,7 @@
 		>
 			<textarea bind:value={input} onkeydown={onKeydown} placeholder={t('chat.placeholder')}
 			></textarea>
-			<Button icon type="submit" disabled={chat.busy || !chat.key} aria-label={t('chat.send')}>
+			<Button icon type="submit" disabled={!chat.ready} aria-label={t('chat.send')}>
 				<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
 					<line x1="12" y1="19" x2="12" y2="5" />
 					<polyline points="6 11 12 5 18 11" />
