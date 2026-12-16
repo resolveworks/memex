@@ -89,6 +89,24 @@ describe('the app layout load', () => {
 });
 
 describe('the contents page load', () => {
+	it('locates an old chat link after a question is answered, paged offscreen and forgotten', () => {
+		const id = create('Dinner plans', 'en');
+		const question = wonder(id, 'When?');
+		const url = new URL(`http://memex.test/${id}/contents?entry=${question.id}`);
+		const follow = () => thrown(() => loadContentsPage(id, url));
+		expect(follow()).toMatchObject({ location: `/${id}/contents#entry-${question.id}` });
+		const memory = answer(id, question.id, 'At eight.');
+		for (let i = 0; i < PAGE_SIZE; i++) remember(id, `Guest ${i}`);
+		expect(follow()).toMatchObject({ location: `/${id}/contents?page=2#entry-${memory.id}` });
+		forget(id, memory.id);
+		expect(follow()).toMatchObject({
+			location: `/${id}/contents?deleted=1&page=2#entry-${memory.id}`
+		});
+		expect(thrown(() => loadContentsPage(create('Other', 'en'), url))).toMatchObject({
+			status: 404
+		});
+	});
+
 	it('lists live memories and questions newest first, hiding forgotten ones', () => {
 		const id = create('Dinner plans', 'en');
 		const memory = remember(id, 'Sushi on Fridays');

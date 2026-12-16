@@ -14,7 +14,8 @@
 					key: String(i),
 					kind: 'tool',
 					name: turn.name,
-					args: [{ key: 'value', value: t(turn.args) }]
+					status: 'done',
+					text: t(turn.args)
 				};
 			}
 			return { key: String(i), kind: turn.kind, text: t(turn.text) };
@@ -69,7 +70,7 @@
 <div class="frame">
 	<div class="thread" bind:this={viewport}>
 		{#each items.slice(0, shown) as item (item.key)}
-			<ChatMessage kind={item.kind} text={item.text} name={item.name} args={item.args} />
+			<ChatMessage {...item} />
 		{/each}
 		{#if thinking}
 			<Thinking />

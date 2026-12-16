@@ -1,6 +1,7 @@
+import { error, redirect } from '@sveltejs/kit';
 import type { ContentsItem, Revision } from '#lib/contents.js';
 import { PAGE_SIZE } from '#lib/page.js';
-import { count, forget, list, restore, revert, revisionsOf } from '#lib/server/storage.js';
+import { count, forget, list, locate, restore, revert, revisionsOf } from '#lib/server/storage.js';
 import type { Actions, PageServerLoad } from './$types';
 
 function pageNumber(value: string | null, pages: number): number {
@@ -20,6 +21,16 @@ function groupRevisions(rows: (Revision & { entityId: string })[]): Map<string, 
 }
 
 export const load: PageServerLoad = ({ params, url }) => {
+	const entry = url.searchParams.get('entry');
+	if (entry) {
+		const target = locate(params.id, entry);
+		if (!target) error(404, 'No such memory or question.');
+		const search = new URLSearchParams();
+		if (target.includeDeleted) search.set('deleted', '1');
+		if (target.page > 1) search.set('page', String(target.page));
+		redirect(307, `${url.pathname}${search.size ? `?${search}` : ''}#entry-${target.id}`);
+	}
+
 	const query = url.searchParams.get('q') ?? '';
 	const includeDeleted = url.searchParams.get('deleted') === '1';
 	const queries = query ? [query] : [];

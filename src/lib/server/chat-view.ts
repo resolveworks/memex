@@ -2,13 +2,15 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/conte
 import { contentText, type ToolResultMessage } from '@earendil-works/pi-ai';
 import type { ConversationView, LiveState } from '@earendil-works/pi-durable';
 import type { Cookies } from '@sveltejs/kit';
+import type { ActivityItem } from '#lib/Activity.svelte';
+import type { ActivityDetails } from './tools';
 import type { Item } from '#lib/ChatMessage.svelte';
 import { existing, type Chat } from './agent';
 
 /** Only displayable chat data crosses the server boundary, never the raw watch or its deltas. */
 function display(view: ConversationView) {
 	const messages: Item[] = [];
-	const calls = new Map<string, Item>();
+	const calls = new Map<string, ActivityItem>();
 	for (const entry of view.entries) {
 		for (const message of entry.model ?? []) {
 			if (message.role === 'user' && entry.kind === 'pi.user') {
@@ -27,15 +29,13 @@ function display(view: ConversationView) {
 				if (text) messages.push({ key: `assistant-${entry.id}`, kind: 'assistant', text });
 				for (const part of message.content) {
 					if (part.type !== 'toolCall') continue;
+					const { queries, text } = part.arguments;
 					const call: Item = {
 						key: `tool-${entry.id}-${part.id}`,
 						kind: 'tool',
-						name: part.name,
+						name: part.name as ActivityItem['name'],
 						status: 'running',
-						args: Object.entries(part.arguments).map(([key, value]) => ({
-							key,
-							value: Array.isArray(value) ? value.join(' · ') : String(value)
-						}))
+						text: Array.isArray(queries) ? queries.join(' · ') : (text as string | undefined)
 					};
 					calls.set(part.id, call);
 					messages.push(call);
@@ -46,7 +46,7 @@ function display(view: ConversationView) {
 				if (!call) continue;
 				call.status = message.isError ? 'failed' : 'done';
 				if (!message.isError)
-					call.entityId = (message as ToolResultMessage<{ entityId: string }>).details?.entityId;
+					Object.assign(call, (message as ToolResultMessage<ActivityDetails>).details);
 			}
 		}
 	}

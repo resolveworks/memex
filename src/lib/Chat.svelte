@@ -64,13 +64,7 @@
 	<div class="messages" bind:this={viewport} onscroll={onScroll}>
 		<div class="thread stack">
 			{#each items as item (item.key)}
-				<ChatMessage
-					kind={item.kind}
-					text={item.text}
-					name={item.name}
-					args={item.args}
-					status={item.status}
-				/>
+				<ChatMessage {...item} />
 			{/each}
 			{#if streamText}
 				<ChatMessage kind="assistant" text={streamText} streaming />

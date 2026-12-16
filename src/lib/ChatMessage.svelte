@@ -1,67 +1,34 @@
 <script module lang="ts">
-	export type Item = {
-		key: string;
-		kind: 'user' | 'assistant' | 'error' | 'tool';
-		text?: string;
-		/** Tool name, when kind is "tool". */
-		name?: string;
-		status?: 'running' | 'done' | 'failed';
-		entityId?: string;
-		args?: { key: string; value: string }[];
-	};
+	import type { ActivityItem } from './Activity.svelte';
+
+	type Message =
+		({ kind: 'tool' } & ActivityItem) | { kind: 'user' | 'assistant' | 'error'; text: string };
+	export type Item = Message & { key: string };
 </script>
 
 <script lang="ts">
+	import Activity from './Activity.svelte';
 	import { micromark } from 'micromark';
 	import { gfm, gfmHtml } from 'micromark-extension-gfm';
 
 	const extensions = [gfm()];
 	const htmlExtensions = [gfmHtml()];
 
-	let {
-		kind,
-		text = '',
-		name = '',
-		args = [],
-		status,
-		streaming = false
-	}: {
-		kind: Item['kind'];
-		text?: string;
-		name?: string;
-		args?: Item['args'];
-		status?: Item['status'];
-		streaming?: boolean;
-	} = $props();
+	let message: Message & { streaming?: boolean } = $props();
 </script>
 
-{#if kind === 'tool'}
-	<div class="tool" class:failed={status === 'failed'} aria-busy={status === 'running'}>
-		<span class="tool-name">
-			{name}{#if status === 'running'}…{:else if status === 'failed'}
-				✗{:else if status === 'done'}
-				✓{/if}
-		</span>
-		{#if args.length}
-			<span class="tool-args">
-				{#each args as arg, j (arg.key)}{#if j}<span class="sep"> · </span>{/if}<span
-						class:clamp={arg.key === 'id'}
-					>
-						{arg.value}
-					</span>{/each}
-			</span>
-		{/if}
-	</div>
-{:else if kind === 'error'}
-	<div class="error" role="alert">{text}</div>
-{:else if kind === 'assistant'}
-	<div class="assistant" class:streaming>
+{#if message.kind === 'tool'}
+	<Activity item={message} />
+{:else if message.kind === 'error'}
+	<div class="error" role="alert">{message.text}</div>
+{:else if message.kind === 'assistant'}
+	<div class="assistant" class:streaming={message.streaming}>
 		<!-- Safe: micromark escapes embedded HTML and drops dangerous URL protocols by default. -->
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-		{@html micromark(text, { extensions, htmlExtensions })}
+		{@html micromark(message.text, { extensions, htmlExtensions })}
 	</div>
 {:else}
-	<div class="bubble user">{text}</div>
+	<div class="bubble user">{message.text}</div>
 {/if}
 
 <style>
@@ -190,48 +157,5 @@
 		line-height: 1.4;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
-	}
-
-	.tool {
-		align-self: center;
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
-		max-width: 80%;
-		padding: var(--space-1) var(--space-3);
-		border: 1px solid var(--line);
-		border-radius: var(--radius-full);
-		background: var(--surface);
-		font-size: 0.75rem;
-		color: var(--muted);
-	}
-
-	.tool.failed .tool-name {
-		color: var(--danger);
-	}
-
-	.tool-name {
-		flex: none;
-		white-space: nowrap;
-		font-weight: 600;
-		color: var(--ink);
-		text-transform: capitalize;
-	}
-
-	.tool-args {
-		padding-inline-start: var(--space-2);
-		border-inline-start: 1px solid var(--line);
-		font-family: var(--font-mono);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.tool-args .clamp {
-		display: inline-block;
-		max-width: 6ch;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		vertical-align: bottom;
 	}
 </style>

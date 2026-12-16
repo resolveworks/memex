@@ -1,6 +1,11 @@
-import { cleanup, render, screen } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import ChatMessage from './ChatMessage.svelte';
+
+vi.mock('$app/state', () => ({ page: { params: { id: 'plans' }, data: { locale: 'en' } } }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string, params: { id: string }) => path.replace('[id=uuid]', params.id)
+}));
 
 // Vitest runs without globals, so testing-library's automatic cleanup never registers.
 afterEach(cleanup);
@@ -19,18 +24,42 @@ describe('ChatMessage', () => {
 		expect(screen.getByText('hello <script>alert(1)</script>')).toBeInTheDocument();
 	});
 
-	it('renders the tool name with argument values joined by ·', () => {
-		const { container } = render(ChatMessage, {
+	it('keeps queries visible and reveals linked matches on demand', async () => {
+		render(ChatMessage, {
 			kind: 'tool',
 			name: 'search',
-			args: [
-				{ key: 'query', value: 'red fish' },
-				{ key: 'limit', value: '5' }
-			]
+			status: 'done',
+			text: 'dinner · supper',
+			results: [{ id: 'time', text: 'Dinner at eight.' }]
 		});
+		expect(screen.getByText('Searched for')).toBeVisible();
+		expect(screen.getByText('dinner · supper')).toBeVisible();
+		expect(screen.getByText('Dinner at eight.')).not.toBeVisible();
+		await fireEvent.click(screen.getByText('Results (1)'));
+		const match = screen.getByRole('link', { name: 'Dinner at eight.' });
+		expect(match).toBeVisible();
+		expect(match).toHaveAttribute('href', '/plans/contents?entry=time');
+	});
 
-		expect(screen.getByText('search')).toBeInTheDocument();
-		expect(container.querySelector('.tool-args')).toHaveTextContent('red fish·5');
+	it('links the changed text, not the identifier', () => {
+		render(ChatMessage, {
+			kind: 'tool',
+			name: 'forget',
+			status: 'done',
+			text: 'Lunch at noon.',
+			entityId: 'old-plan'
+		});
+		expect(screen.getByRole('link', { name: 'Removed Lunch at noon.' })).toHaveAttribute(
+			'href',
+			'/plans/contents?entry=old-plan'
+		);
+		expect(screen.queryByText('old-plan')).toBeNull();
+	});
+
+	it('distinguishes an unsuccessful change from a saved one', () => {
+		render(ChatMessage, { kind: 'tool', name: 'revise', status: 'failed', text: 'Lunch at noon.' });
+		expect(screen.getByText('Update failed')).toBeVisible();
+		expect(screen.queryByRole('link')).toBeNull();
 	});
 
 	it('announces error items as alerts', () => {

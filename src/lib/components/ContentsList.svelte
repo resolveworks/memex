@@ -303,6 +303,14 @@
 		border-block-end: 1px solid var(--line);
 	}
 
+	.item:target {
+		scroll-margin-block: var(--space-4);
+		background: var(--surface);
+		outline: 2px solid var(--accent);
+		outline-offset: var(--space-2);
+		border-radius: var(--radius-sm);
+	}
+
 	.items > :first-child {
 		border-block-start: 1px solid var(--line);
 	}

@@ -341,17 +341,16 @@ export function revert(memexId: string, id: string, seq: number): Memory | Quest
 }
 
 /** Soft-deletes every live revision of a memory or question, so the entity disappears. */
-export function forget(memexId: string, id: string): void {
-	const { changes } = db
-		.update(revisions)
+export function forget(memexId: string, id: string): string {
+	const current = resolveById(memexId, id);
+	if (!current) throw new Error(`No memory or question with id "${id}".`);
+	db.update(revisions)
 		.set({ deletedAt: now() })
 		.where(
 			and(eq(revisions.memexId, memexId), eq(revisions.entityId, id), isNull(revisions.deletedAt))
 		)
 		.run();
-	if (changes === 0) {
-		throw new Error(`No memory or question with id "${id}".`);
-	}
+	return current.row.text;
 }
 
 /** Searches a memex's live memories and open questions; forgotten ones only when asked for. */
@@ -389,6 +388,24 @@ export function revisionsOf(
 		where memex_id = ${memexId} and ${inArray(revisions.entityId, ids)}
 		order by seq desc
 	`);
+}
+
+/** Chat links follow an answered question to its answer, even after removal. */
+export function locate(memexId: string, id: string) {
+	const row = db.get<{ id: string; deleted: number; position: number }>(sql`
+		with ranked as (${ranked(memexId)}), positions as (
+			select w.entity_id as id, w.answers, w.seq, w.deleted_at is not null as deleted,
+				case when w.deleted_at is null then count(*) filter (where w.deleted_at is null) over (order by w.seq desc)
+				else row_number() over (order by w.seq desc) end as position
+			from ranked w
+			where ${conditions({ includeDeleted: true })}
+		)
+		select id, deleted, position from positions
+		where id = ${id} or answers = ${id}
+		order by deleted, seq desc limit 1
+	`);
+	if (!row) return;
+	return { id: row.id, includeDeleted: !!row.deleted, page: Math.ceil(row.position / PAGE_SIZE) };
 }
 
 /** One page of a memex's contents, interleaved newest first. */

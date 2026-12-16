@@ -3,7 +3,7 @@ import type { MessageKey } from './languages';
 /** One turn of a canned conversation; a tool's args are one display string. */
 export type Turn =
 	| { kind: 'user'; text: MessageKey }
-	| { kind: 'tool'; name: string; args: MessageKey }
+	| { kind: 'tool'; name: 'search' | 'remember'; args: MessageKey }
 	| { kind: 'assistant'; text: MessageKey };
 
 /** An example use on the landing page: its title and the chat it plays out. */

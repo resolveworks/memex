@@ -79,7 +79,7 @@ describe('server chat', () => {
 		const { chat, messages } = await open(id, undefined, question.id);
 		expect(messages).toMatchObject([{ kind: 'assistant', text: 'Hej!' }]);
 		const output = await send(chat, 'Black tea.');
-		expect(output.map((item) => item.name ?? item.text)).toEqual([
+		expect(output.map((item) => (item.kind === 'tool' ? item.name : item.text))).toEqual([
 			'Hej!',
 			'Black tea.',
 			'answer',
@@ -87,6 +87,11 @@ describe('server chat', () => {
 			'Saved.'
 		]);
 		expect(output[2]).toMatchObject({ status: 'done', entityId: search(id, []).memories[0].id });
+		expect(output[3]).toMatchObject({
+			text: 'Tee',
+			results: [{ id: search(id, []).memories[0].id, text: 'Schwarzer Tee.' }]
+		});
+		expect(JSON.stringify(output)).not.toContain(question.id);
 		expect(JSON.stringify(output)).not.toContain('hidden');
 		expect(JSON.stringify(output)).not.toContain('waiting for you to greet');
 		expect(JSON.stringify(output)).not.toContain('Answered question');
@@ -114,7 +119,10 @@ describe('server chat', () => {
 			tool('forget', { id: question.id }),
 			reply('Dismissed.')
 		]);
-		await send(chat, 'Clarify then dismiss.');
+		const output = await send(chat, 'Clarify then dismiss.');
+		expect(output).toContainEqual(
+			expect.objectContaining({ name: 'forget', text: 'When is lunch?', entityId: question.id })
+		);
 		expect(search(id, []).questions).toHaveLength(0);
 		expect(search(id, [], true).questions).toMatchObject([
 			{ id: question.id, text: 'When is lunch?' }
