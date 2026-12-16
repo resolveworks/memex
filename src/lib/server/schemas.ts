@@ -21,26 +21,21 @@ export type Memory = Type.Static<typeof Memory>;
 export const Question = Type.Object(entry, { additionalProperties: false });
 export type Question = Type.Static<typeof Question>;
 
-const fact = Type.String({
-	description: 'One self-contained fact in plain prose, e.g. "Prefers loose-leaf tea."'
-});
-const entryId = Type.String({
-	format: 'uuid',
-	description: 'Memory or question ID from search results.'
-});
-
 export const remember = {
 	name: 'remember',
 	description:
-		'Store a new fact when the intent to persist is clear. Use revise instead for a changed fact, or answer if it settles an open question.',
-	parameters: Type.Object({ text: fact }),
+		'Store a fact the user wants remembered as a new memory. Call it whenever the intent to persist is clear — don\'t wait for the word "remember".',
+	parameters: Type.Object({
+		text: Type.String({
+			description: 'One self-contained fact in plain prose, e.g. "Prefers loose-leaf tea."'
+		})
+	}),
 	structuredOutputSchema: Memory
 };
 
 export const wonder = {
 	name: 'wonder',
-	description:
-		'Record a question the user asked only if the memories cannot answer it and it is not already open.',
+	description: 'Record a question the user asked that the memories cannot answer.',
 	parameters: Type.Object({
 		text: Type.String({ description: 'The open question, self-contained.' })
 	}),
@@ -49,11 +44,13 @@ export const wonder = {
 
 export const answer = {
 	name: 'answer',
-	description:
-		'Store a fact that settles an open question, linking the memory to it. Forgetting the answer does not reopen the question.',
+	description: 'Store a fact that settles a recorded open question, linking the memory to it.',
 	parameters: Type.Object({
-		question: Type.String({ format: 'uuid', description: 'Open question ID from search results.' }),
-		text: fact
+		question: Type.String({
+			format: 'uuid',
+			description: 'Id of the question this answers, from search results.'
+		}),
+		text: Type.String({ description: 'One self-contained fact in plain prose.' })
 	}),
 	structuredOutputSchema: Memory
 };
@@ -61,29 +58,37 @@ export const answer = {
 export const revise = {
 	name: 'revise',
 	description:
-		"Replace a memory's text, or reword a question, keeping its ID, history and any question it answers. Do not also remember the same fact.",
+		"Replace a memory's text, or reword a question, keeping its id and any question it answers. To update a fact, prefer this over remembering a near-copy.",
 	parameters: Type.Object({
-		id: entryId,
-		text: Type.String({ description: 'The new text in full — the current fact or question.' })
+		id: Type.String({
+			format: 'uuid',
+			description: 'Id of the memory or question to revise, from search results.'
+		}),
+		text: Type.String({
+			description: 'The new text in full — the current fact or question.'
+		})
 	}),
 	structuredOutputSchema: Type.Union([Memory, Question])
 };
 
 export const forget = {
 	name: 'forget',
-	description:
-		'Remove a memory or dismiss a question for everyone sharing the Memex. Its history is retained for restoration.',
-	parameters: Type.Object({ id: entryId })
+	description: 'Remove a memory or dismiss a question by id.',
+	parameters: Type.Object({
+		id: Type.String({
+			format: 'uuid',
+			description: 'Id of the memory or question to remove, from search results.'
+		})
+	})
 };
 
 export const search = {
 	name: 'search',
 	description:
-		'Return live memories and open questions, most recently updated first. Put distinctive words, synonyms, broader and narrower terms in one search. No hits: reword and search again.',
+		'Return every memory and open question containing any word in any of the queries. Put every angle into one call: distinctive words, key words, synonyms, broader and narrower terms. No hits: reword and search again.',
 	parameters: Type.Object({
 		queries: Type.Array(Type.String(), {
-			description:
-				'An entry matches if its text contains any word from any query. An empty list returns everything.'
+			description: 'Each is split into words; an entry containing any word of any query matches.'
 		})
 	}),
 	structuredOutputSchema: Type.Object({
