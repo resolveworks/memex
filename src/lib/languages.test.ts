@@ -20,6 +20,15 @@ describe('messages', () => {
 			expect(Object.keys(messages[tag]).sort(), tag).toEqual(enKeys);
 		}
 	});
+
+	it('preserves numeric placeholders in every translation', () => {
+		const placeholders = (text: string) => text.match(/\{\w+\}/g)?.sort();
+		for (const [key, text] of Object.entries(messages.en)) {
+			for (const tag of languages) {
+				expect(placeholders(messages[tag][key]), `${tag}: ${key}`).toEqual(placeholders(text));
+			}
+		}
+	});
 });
 
 describe('stopwords', () => {

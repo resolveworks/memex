@@ -8,8 +8,15 @@ function required(name: string, value: string | undefined): string | undefined {
 	throw new Error(`${name} is required`);
 }
 
+function limit(value: string | undefined): number {
+	const n = Number(value);
+	if (!building && (!Number.isSafeInteger(n) || n < 1))
+		throw new Error('Expected a positive integer');
+	return n;
+}
+
 export const variables = defineEnvVars({
 	DEEPSEEK_API_KEY: { schema: (value) => required('DEEPSEEK_API_KEY', value) },
-	MAX_USER_MESSAGES: { schema: (value) => required('MAX_USER_MESSAGES', value) },
-	MAX_MESSAGE_WORDS: { schema: (value) => required('MAX_MESSAGE_WORDS', value) }
+	MAX_USER_MESSAGES: { public: true, schema: limit },
+	MAX_MESSAGE_WORDS: { public: true, schema: limit }
 });

@@ -16,7 +16,7 @@ import { create } from '#lib/server/memexes.js';
 import { search, wonder } from '#lib/server/storage.js';
 import { FakeCookies } from '../../tests/cookies';
 
-vi.mock('$app/env/private', () => ({ MAX_USER_MESSAGES: '2', MAX_MESSAGE_WORDS: '5' }));
+vi.mock('$app/env/public', () => ({ MAX_USER_MESSAGES: 2, MAX_MESSAGE_WORDS: 5 }));
 vi.mock('#lib/server/llm.js', async () => ({
 	models: (await import('@earendil-works/pi-ai')).createModels()
 }));
@@ -138,6 +138,7 @@ describe('server chat', () => {
 		const fresh = await open(id, chat);
 		expect(fresh.chat).not.toEqual(chat);
 		expect(next).not.toContain('Private wording');
+		expect(search(id, []).memories).toMatchObject([{ text: 'Tea.' }]);
 		await expect(send(chat, 'Again')).rejects.toMatchObject({ status: 404 });
 		const old = await harness.conversation(chat.id as ConversationId, context);
 		const history = await old!.entries({}, 20, undefined, context);
@@ -259,7 +260,7 @@ describe('server chat', () => {
 		faux.setResponses([reply('Hi'), reply('1'), reply('2')]);
 		const { chat } = await open(id);
 		await expect(send(chat, 'one two three four five six')).rejects.toMatchObject({ status: 413 });
-		await send(chat, 'first');
+		await send(chat, '  one  two\nthree\tfour five ');
 		await send(chat, 'second');
 		await expect(send(chat, 'third')).rejects.toMatchObject({ status: 429 });
 	});

@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { chat, clear, open, send } from '#lib/chat.svelte.js';
+	import { tick, untrack } from 'svelte';
+	import { chat, clear, open } from '#lib/chat.svelte.js';
 	import ChatMessage from '#lib/ChatMessage.svelte';
+	import Composer from '#lib/Composer.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Footer from '#lib/components/Footer.svelte';
 	import Thinking from '#lib/components/Thinking.svelte';
@@ -9,7 +10,7 @@
 
 	let { id, question }: { id: string; question: string | undefined } = $props();
 
-	let input = $state('');
+	let composer = $state<ReturnType<typeof Composer>>();
 
 	$effect(() => {
 		const target = { id, question };
@@ -35,26 +36,29 @@
 
 	$effect(() => {
 		void items.length;
+		void chat.error;
 		void thinking;
 		void streamText;
 		if (pinned && viewport) viewport.scrollTop = viewport.scrollHeight;
 	});
 
-	function submit() {
-		const text = input.trim();
-		if (!text || !chat.ready) return;
-		input = '';
+	async function startConversation() {
 		pinned = true;
-		send(text);
-	}
-
-	function onKeydown(event: KeyboardEvent) {
-		if (event.key === 'Enter' && !event.shiftKey) {
-			event.preventDefault();
-			submit();
-		}
+		void clear();
+		await tick();
+		composer!.focus();
 	}
 </script>
+
+{#snippet newConversation()}
+	<Button type="button" onclick={startConversation} disabled={chat.full && chat.busy}>
+		<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+			<polyline points="1 4 1 10 7 10" />
+			<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+		</svg>
+		{t('chat.new')}
+	</Button>
+{/snippet}
 
 <div class="chat stack">
 	<div class="messages" bind:this={viewport} onscroll={onScroll}>
@@ -77,37 +81,16 @@
 			{#if chat.error}
 				<ChatMessage kind="error" text={chat.error} />
 			{/if}
-			{#if hasConversation || chat.error}
-				<div class="clear">
-					<Button type="button" onclick={clear}>
-						<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-							<polyline points="1 4 1 10 7 10" />
-							<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-						</svg>
-						{t('chat.clear')}
-					</Button>
-				</div>
+			{#if !chat.full && (hasConversation || chat.error)}
+				<div class="clear">{@render newConversation()}</div>
 			{/if}
 		</div>
 	</div>
 
 	<Footer>
-		<form
-			class="composer"
-			onsubmit={(event) => {
-				event.preventDefault();
-				submit();
-			}}
-		>
-			<textarea bind:value={input} onkeydown={onKeydown} placeholder={t('chat.placeholder')}
-			></textarea>
-			<Button icon type="submit" disabled={!chat.ready} aria-label={t('chat.send')}>
-				<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-					<line x1="12" y1="19" x2="12" y2="5" />
-					<polyline points="6 11 12 5 18 11" />
-				</svg>
-			</Button>
-		</form>
+		{#key id}
+			<Composer bind:this={composer} {newConversation} onsubmit={() => (pinned = true)} />
+		{/key}
 	</Footer>
 </div>
 
@@ -132,38 +115,6 @@
 		gap: var(--space-3);
 		max-inline-size: var(--content-max);
 		margin-inline: auto;
-	}
-
-	.composer {
-		display: flex;
-		align-items: flex-end;
-		flex: 1;
-		gap: var(--space-2);
-		max-inline-size: var(--content-max);
-		margin-inline: auto;
-		padding: var(--space-2) var(--space-3);
-		border: 1px solid var(--line-strong);
-		border-radius: var(--radius-lg);
-		background: var(--surface);
-		transition: border-color 120ms ease;
-	}
-
-	.composer:focus-within {
-		border-color: var(--accent);
-	}
-
-	textarea {
-		flex: 1;
-		padding: 0;
-		max-height: 12rem;
-		border: none;
-		outline: none;
-		background: none;
-		color: inherit;
-		line-height: var(--space-6);
-		field-sizing: content;
-		resize: none;
-		overflow-y: auto;
 	}
 
 	.clear {

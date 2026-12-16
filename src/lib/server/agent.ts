@@ -13,7 +13,8 @@ import {
 } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { error, type Cookies } from '@sveltejs/kit';
-import { MAX_MESSAGE_WORDS, MAX_USER_MESSAGES } from '$app/env/private';
+import { MAX_MESSAGE_WORDS, MAX_USER_MESSAGES } from '$app/env/public';
+import { wordCount } from '#lib/chat-limits.js';
 import { ChatDoc } from './chat-doc';
 import { models } from './llm';
 import { requireMemex } from './memexes';
@@ -146,14 +147,14 @@ export async function openChat(input: Opening, cookies: Cookies, locale: string)
 
 export async function sendMessage(input: Chat & { text: string }, cookies: Cookies) {
 	if (typeof input?.text !== 'string' || !input.text.trim()) error(400, 'Invalid chat message.');
-	if (input.text.trim().split(/\s+/).length > Number(MAX_MESSAGE_WORDS))
+	if (wordCount(input.text) > MAX_MESSAGE_WORDS)
 		error(413, `A message can hold at most ${MAX_MESSAGE_WORDS} words.`);
 	const conversation = await existing(input, cookies);
 	try {
 		await conversation.commit(async (tx) => {
 			const chat = await tx.doc(ChatDoc, conversation.id);
 			check(chat, input, cookies);
-			if (chat.messages >= Number(MAX_USER_MESSAGES))
+			if (chat.messages >= MAX_USER_MESSAGES)
 				error(429, `A chat can hold at most ${MAX_USER_MESSAGES} messages.`);
 			// Only a real user turn can enable tools. A rejected input rolls this back too.
 			if (!chat.messages) await configure(tx, conversation.id, { tools: null });
