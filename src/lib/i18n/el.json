@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Συνομιλία",
 		"nav.language": "Γλώσσα",
 		"nav.memexes": "Memex",
 		"nav.new": "Δημιουργία νέου",
@@ -90,6 +91,7 @@
 		"chat.placeholder": "Μήνυμα στο Memex…",
 		"chat.send": "Αποστολή",
 		"chat.thinking": "Σκέφτομαι",
+		"chat.cancelReply": "Ακύρωση απάντησης",
 		"chat.new": "Νέα συνομιλία",
 		"chat.last": "Μπορείς να στείλεις ακόμη ένα μήνυμα σε αυτή τη συνομιλία.",
 		"chat.full": "Έφτασες στο όριο μηνυμάτων ({limit}).",

@@ -4,12 +4,14 @@ import {
 	configure,
 	ConversationBusy,
 	createRegistry,
+	defineEntry,
 	defineExtension,
 	GenerationTask,
 	Harness,
 	hook,
 	section,
-	type ConversationId
+	type ConversationId,
+	type InputSubmissionDraft
 } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { error, type Cookies } from '@sveltejs/kit';
@@ -19,6 +21,7 @@ import { ChatDoc } from './chat-doc';
 import { models } from './llm';
 import { requireMemex } from './memexes';
 import { greeting, systemPrompt } from './prompt';
+import { openQuestion } from './storage';
 import { tools } from './tools';
 
 const session = 'chat-session';
@@ -81,7 +84,14 @@ export async function start() {
 }
 
 export type Chat = { memexId: string; id: number };
-export type Opening = { memexId: string; question?: string; previous?: number };
+export type Opening = { memexId: string; previous?: number };
+export type ChatInput = Chat & { text: string; reply?: { id: string; text: string } };
+export const ReplyEntry = defineEntry<{ text: string; question: string }>('memex.reply');
+
+// Establish the cookie before navigation can launch overlapping first chats.
+export function startChatSession(cookies: Cookies) {
+	if (!cookies.get(session)) cookies.set(session, randomUUID(), { path: '/', httpOnly: true });
+}
 
 function check(chat: { memexId: string; token: string } | undefined, ref: Chat, cookies: Cookies) {
 	if (!chat || chat.memexId !== ref.memexId || !chat.token || chat.token !== cookies.get(session))
@@ -99,12 +109,8 @@ export async function existing(ref: Chat, cookies: Cookies) {
 }
 
 export async function openChat(input: Opening, cookies: Cookies, locale: string): Promise<Chat> {
-	if (
-		typeof input?.memexId !== 'string' ||
-		(input.question !== undefined && typeof input.question !== 'string')
-	)
-		error(400, 'Invalid chat.');
-	const { memexId, question, previous } = input;
+	if (typeof input?.memexId !== 'string') error(400, 'Invalid chat.');
+	const { memexId, previous } = input;
 	const store = requireMemex(memexId);
 	if (previous !== undefined) {
 		const ref = { memexId, id: previous };
@@ -116,12 +122,9 @@ export async function openChat(input: Opening, cookies: Cookies, locale: string)
 		}, context);
 		await old.abort(context);
 	}
-	let token = cookies.get(session);
-	if (!token) {
-		token = randomUUID();
-		cookies.set(session, token, { path: '/', httpOnly: true });
-	}
-	const { instructions, trigger } = greeting(store, locale, question);
+	const token = cookies.get(session);
+	if (!token) error(400, 'Missing chat session.');
+	const { instructions, trigger } = greeting(store, locale);
 	const conversation = await harness.createConversation(
 		{
 			ownership: { kind: 'ownerless' },
@@ -145,7 +148,21 @@ export async function openChat(input: Opening, cookies: Cookies, locale: string)
 	return { memexId, id: conversation.id };
 }
 
-export async function sendMessage(input: Chat & { text: string }, cookies: Cookies) {
+function userInput({ memexId, text, reply }: ChatInput): InputSubmissionDraft {
+	const input = { type: 'input', content: text, whenBusy: 'reject' } as const;
+	if (reply === undefined) return input;
+	if (typeof reply?.id !== 'string' || typeof reply.text !== 'string') error(400, 'Invalid reply.');
+	const question = openQuestion(memexId, reply.id);
+	if (!question || question.text !== reply.text)
+		error(409, 'This question has changed or is no longer open.');
+	return {
+		...input,
+		content: `Reply to open question ${question.id}: ${JSON.stringify(question.text)}\n\n${text}`,
+		entry: { kind: ReplyEntry.kind, data: { text, question: question.text } }
+	};
+}
+
+export async function sendMessage(input: ChatInput, cookies: Cookies) {
 	if (typeof input?.text !== 'string' || !input.text.trim()) error(400, 'Invalid chat message.');
 	if (wordCount(input.text) > MAX_MESSAGE_WORDS)
 		error(413, `A message can hold at most ${MAX_MESSAGE_WORDS} words.`);
@@ -159,7 +176,7 @@ export async function sendMessage(input: Chat & { text: string }, cookies: Cooki
 			// Only a real user turn can enable tools. A rejected input rolls this back too.
 			if (!chat.messages) await configure(tx, conversation.id, { tools: null });
 			chat.messages++;
-			await conversation.admit(tx, { type: 'input', content: input.text, whenBusy: 'reject' });
+			await conversation.admit(tx, userInput(input));
 		}, context);
 	} catch (cause) {
 		if (cause instanceof ConversationBusy) error(409, 'Chat is busy.');

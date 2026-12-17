@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Keskustelu",
 		"nav.language": "Kieli",
 		"nav.memexes": "Memexit",
 		"nav.new": "Luo uusi",
@@ -89,6 +90,7 @@
 		"chat.placeholder": "Viesti Memexille…",
 		"chat.send": "Lähetä",
 		"chat.thinking": "Ajattelee",
+		"chat.cancelReply": "Peruuta vastaus",
 		"chat.new": "Uusi keskustelu",
 		"chat.last": "Voit lähettää tässä keskustelussa vielä yhden viestin.",
 		"chat.full": "Viestien enimmäismäärä ({limit}) on saavutettu.",

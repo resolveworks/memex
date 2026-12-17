@@ -21,7 +21,6 @@
 		label,
 		name,
 		placeholder = '',
-		disabled = false,
 		onchange
 	}: {
 		value: string;
@@ -30,7 +29,6 @@
 		label: string;
 		name?: string;
 		placeholder?: string;
-		disabled?: boolean;
 		onchange: (value: string) => void;
 	} = $props();
 
@@ -85,7 +83,6 @@
 	type="button"
 	class="trigger"
 	style="anchor-name: --select-{uid}"
-	{disabled}
 	role="combobox"
 	aria-haspopup="listbox"
 	aria-controls={`${uid}-options`}
@@ -125,13 +122,7 @@
 	{#if actions.length}
 		<div class="actions">
 			{#each actions as action (action.href)}
-				<a
-					class="action"
-					class:disabled
-					href={action.href}
-					onclick={() => menu?.hidePopover()}
-					{onkeydown}
-				>
+				<a class="action" href={action.href} onclick={() => menu?.hidePopover()} {onkeydown}>
 					{action.label}
 				</a>
 			{/each}
@@ -159,11 +150,6 @@
 	.trigger:focus {
 		border-color: var(--accent);
 		outline: none;
-	}
-
-	.trigger:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 
 	.trigger svg {
@@ -243,10 +229,5 @@
 		background: var(--fill);
 		outline: none;
 		text-decoration: none;
-	}
-
-	.action.disabled {
-		pointer-events: none;
-		opacity: 0.5;
 	}
 </style>

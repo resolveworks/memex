@@ -3,6 +3,15 @@ import { goto } from '$app/navigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentsItem } from '#lib/contents.js';
 import ContentsList from './ContentsList.svelte';
+import Chat from '../Chat.svelte';
+import * as remote from '../chat.remote';
+
+vi.mock('$app/env/public', () => ({ MAX_USER_MESSAGES: 10, MAX_MESSAGE_WORDS: 2000 }));
+vi.mock('../chat.remote', () => ({
+	open: vi.fn(),
+	send: vi.fn(),
+	transcript: () => ({ current: { messages: [], busy: false, streaming: '' } })
+}));
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 const memex = vi.hoisted(() => '9e107669-c4b1-4380-a20b-1f3e6c8b9c2d');
@@ -59,22 +68,42 @@ describe('ContentsList', () => {
 
 		expect(screen.getByText('Sushi on Fridays')).toBeInTheDocument();
 		expect(screen.getByText('When is sushi day?')).toBeInTheDocument();
-		// The only per-entry control is the delete button.
 		expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(2);
 	});
 
-	it('links a question to the chat that will answer it, but leaves the text plain', () => {
-		renderList([
-			item({ id: '1', kind: 'memory', text: 'Sushi on Fridays' }),
-			item({ id: 'q1', kind: 'question', text: 'When is sushi day?' })
-		]);
-
-		expect(screen.getByRole('link', { name: 'Answer question' })).toHaveAttribute(
-			'href',
-			`/${memex}?question=q1`
-		);
-		expect(screen.queryByRole('link', { name: 'When is sushi day?' })).toBeNull();
-		expect(screen.queryByRole('link', { name: 'Sushi on Fridays' })).toBeNull();
+	it('attaches a question to the existing draft until cancelled or sent', async () => {
+		const question = { id: 'q1', text: 'When is sushi day?' };
+		vi.mocked(remote.open).mockResolvedValueOnce({ memexId: memex, id: 1 });
+		const chat = render(Chat, { id: memex });
+		await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Friday' } });
+		chat.unmount();
+		renderList([item({ ...question, kind: 'question' })]);
+		const answer = screen.getByRole('button', { name: 'Answer question' });
+		await fireEvent.click(answer);
+		expect(goto).toHaveBeenCalledWith(`/${memex}`);
+		render(Chat, { id: memex });
+		const draft = screen.getByRole('textbox');
+		expect(draft).toHaveAccessibleDescription(/When is sushi day\?/);
+		expect(draft).toHaveValue('Friday');
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel reply' }));
+		expect(draft).toHaveValue('Friday');
+		expect(screen.queryByRole('button', { name: 'Cancel reply' })).toBeNull();
+		await fireEvent.click(answer);
+		const send = screen.getByRole('button', { name: 'Send' });
+		vi.mocked(remote.send).mockRejectedValueOnce(new Error('Offline.'));
+		await fireEvent.click(send);
+		expect(await screen.findByRole('alert')).toHaveTextContent('Offline.');
+		expect(draft).toHaveAccessibleDescription(/When is sushi day\?/);
+		expect(draft).toHaveValue('Friday');
+		await fireEvent.click(send);
+		expect(remote.send).toHaveBeenCalledWith({
+			memexId: memex,
+			id: 1,
+			text: 'Friday',
+			reply: question
+		});
+		expect(draft).toHaveValue('');
+		expect(screen.queryByRole('button', { name: 'Cancel reply' })).toBeNull();
 	});
 
 	it('shows earlier versions in the history and a restore action for each', () => {

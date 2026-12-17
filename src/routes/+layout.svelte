@@ -5,7 +5,6 @@
 	import { page } from '$app/state';
 	import favicon from '#lib/assets/favicon.svg';
 	import AppShell from '#lib/components/AppShell.svelte';
-	import { chat } from '#lib/chat.svelte.js';
 	import { t } from '#lib/i18n.js';
 
 	let { children } = $props();
@@ -14,17 +13,9 @@
 		document.documentElement.lang = page.data.locale;
 	});
 
-	// The current memex is selectable even on the request that first records it.
-	const memexes = $derived.by(() => {
-		const known = page.data.memexes;
-		const current = page.data.memex;
-		if (current && !known.some((memex) => memex.id === current.id)) {
-			return [{ id: current.id, title: current.title }, ...known];
-		}
-		return known;
-	});
-
-	const memexOptions = $derived(memexes.map((memex) => ({ value: memex.id, label: memex.title })));
+	const memexOptions = $derived(
+		page.data.memexes.map((memex) => ({ value: memex.id, label: memex.title }))
+	);
 	const memexActions = $derived([{ href: resolve('/'), label: t('nav.new') }]);
 
 	// The title returns to the open memex's chat, or home when none is open.
@@ -35,10 +26,6 @@
 	function switchMemex(id: string) {
 		if (id === page.params.id) return;
 		goto(resolve('/[id=uuid]', { id }));
-	}
-
-	function follow(event: MouseEvent) {
-		if (chat.busy) event.preventDefault();
 	}
 </script>
 
@@ -71,17 +58,25 @@
 	value={page.params.id ?? ''}
 	options={memexOptions}
 	actions={memexActions}
-	disabled={chat.busy}
 	onchange={switchMemex}
-	onhomeclick={follow}
 >
 	{#snippet toolbar()}
 		{#if page.data.memex}
 			<a
 				class="icon center"
+				href={home}
+				aria-label={t('nav.chat')}
+				aria-current={page.route.id === '/[id=uuid]' ? 'page' : undefined}
+			>
+				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+					<path d="M21 11.5a9 9 0 0 1-13 8L3 21l1.5-5A9 9 0 1 1 21 11.5Z" />
+				</svg>
+			</a>
+			<a
+				class="icon center"
 				href={resolve('/[id=uuid]/contents', { id: page.data.memex.id })}
 				aria-label={t('contents.heading')}
-				onclick={follow}
+				aria-current={page.route.id === '/[id=uuid]/contents' ? 'page' : undefined}
 			>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 					<ellipse cx="12" cy="5" rx="9" ry="3" />
@@ -96,7 +91,9 @@
 				? resolve('/[id=uuid]/settings', { id: page.data.memex.id })
 				: resolve('/settings')}
 			aria-label={t(page.data.memex ? 'settings.memexHeading' : 'settings.appHeading')}
-			onclick={follow}
+			aria-current={page.route.id === '/[id=uuid]/settings' || page.route.id === '/settings'
+				? 'page'
+				: undefined}
 		>
 			<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 				<path
@@ -122,13 +119,22 @@
 			background-color 120ms ease;
 	}
 
-	.icon:hover:not(:disabled) {
+	.icon:hover {
 		background: var(--fill);
 		color: var(--ink);
 	}
 
-	.icon:disabled {
-		opacity: 0.5;
-		cursor: default;
+	.icon[aria-current] {
+		color: var(--accent);
+	}
+
+	.icon[aria-current]::after {
+		content: '';
+		position: absolute;
+		inset-inline: var(--space-2);
+		inset-block-end: 0;
+		block-size: 2px;
+		border-radius: var(--radius-full);
+		background: currentColor;
 	}
 </style>

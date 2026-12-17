@@ -1,6 +1,6 @@
 import { languageName } from '#lib/languages.js';
 import type { Memex } from './memexes';
-import { openQuestions, pickQuestion, terms, total, type TermCount } from './storage';
+import { openQuestion, openQuestions, terms, total, type TermCount } from './storage';
 
 export function summary({ id, title, language }: Memex) {
 	return {
@@ -12,9 +12,9 @@ export function summary({ id, title, language }: Memex) {
 	};
 }
 
-export function greeting(memex: Memex, locale: string, questionId?: string) {
+export function greeting(memex: Memex, locale: string) {
 	const { title, memories, openQuestions, terms } = summary(memex);
-	const question = pickQuestion(memex.id, questionId);
+	const question = openQuestion(memex.id);
 	const describe = question
 		? `, what it appears to hold from the topic terms above, and what it has left unanswered. End by asking the open question ${question.id}: "${question.text}", set in bold.`
 		: ' and, from the topic terms above, what it appears to hold.';

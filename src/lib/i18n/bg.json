@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Чат",
 		"nav.language": "Език",
 		"nav.memexes": "Memex",
 		"nav.new": "Създай нов",
@@ -90,6 +91,7 @@
 		"chat.placeholder": "Съобщение до Memex…",
 		"chat.send": "Изпрати",
 		"chat.thinking": "Мисля",
+		"chat.cancelReply": "Отмяна на отговора",
 		"chat.new": "Нов разговор",
 		"chat.last": "Можеш да изпратиш още едно съобщение в този разговор.",
 		"chat.full": "Достигнат е лимитът за съобщения ({limit}).",

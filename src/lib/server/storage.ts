@@ -76,8 +76,7 @@ interface Choice {
 	queries?: string[];
 	limit?: number;
 	offset?: number;
-	/** Rank this entity id ahead of the rest. */
-	prefer?: string;
+	id?: string;
 	/** Order arbitrarily rather than newest first; pair with `limit` to pick one. */
 	random?: boolean;
 }
@@ -86,10 +85,11 @@ interface Choice {
  * The speaking row of every entity matching a choice, shared by resolution and
  * counting so a page and its total always agree.
  */
-function conditions({ kind, includeDeleted = false, queries = [] }: Choice) {
+function conditions({ id, kind, includeDeleted = false, queries = [] }: Choice) {
 	const terms = queries.flatMap(tokenize).map(searchKey);
 	return sql`
 		w.rn = 1
+		${id === undefined ? sql`` : sql`and w.entity_id = ${id}`}
 		${kind === undefined ? sql`` : sql`and w.kind = ${kind}`}
 		${includeDeleted ? sql`` : sql`and w.deleted_at is null`}
 		and not exists (
@@ -113,7 +113,7 @@ function conditions({ kind, includeDeleted = false, queries = [] }: Choice) {
  * Answered questions never resolve, whether their answer is live or forgotten.
  */
 function resolve(memexId: string, choice: Choice = {}): Resolved[] {
-	const { limit, offset, prefer, random } = choice;
+	const { limit, offset, random } = choice;
 	const rows = db.all<Revision & { made: string }>(sql`
 		with ranked as (${ranked(memexId)})
 		select
@@ -128,9 +128,7 @@ function resolve(memexId: string, choice: Choice = {}): Resolved[] {
 			w.made
 		from ranked w
 		where ${conditions(choice)}
-		order by
-			${prefer === undefined ? sql`` : sql`(w.entity_id = ${prefer}) desc,`}
-			${random ? sql`random()` : sql`w.seq desc`}
+		order by ${random ? sql`random()` : sql`w.seq desc`}
 		${limit === undefined ? sql`` : sql`limit ${limit}`}
 		${offset === undefined ? sql`` : sql`offset ${offset}`}
 	`);
@@ -209,12 +207,12 @@ export function openQuestions(memexId: string): number {
 	return row!.count;
 }
 
-/** One open question: the preferred one when it is still open, otherwise a random one. */
-export function pickQuestion(memexId: string, preferred: string | undefined): Question | undefined {
+/** A specific open question for a reply, or a random one for the greeting. */
+export function openQuestion(memexId: string, id?: string): Question | undefined {
 	const [resolved] = resolve(memexId, {
 		kind: 'question',
-		prefer: preferred,
-		random: true,
+		id,
+		random: id === undefined,
 		limit: 1
 	});
 	return resolved ? toQuestion(resolved) : undefined;

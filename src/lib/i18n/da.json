@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Chat",
 		"nav.language": "Sprog",
 		"nav.memexes": "Memexer",
 		"nav.new": "Opret ny",
@@ -89,6 +90,7 @@
 		"chat.placeholder": "Besked til Memex…",
 		"chat.send": "Send",
 		"chat.thinking": "Tænker",
+		"chat.cancelReply": "Annuller svar",
 		"chat.new": "Ny samtale",
 		"chat.last": "Du kan sende én besked mere i denne samtale.",
 		"chat.full": "Grænsen for antal beskeder er nået ({limit}).",

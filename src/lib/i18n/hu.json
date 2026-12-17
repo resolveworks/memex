@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Beszélgetés",
 		"nav.language": "Nyelv",
 		"nav.memexes": "Memexek",
 		"nav.new": "Új létrehozása",
@@ -89,6 +90,7 @@
 		"chat.placeholder": "Üzenet a Memexnek…",
 		"chat.send": "Küldés",
 		"chat.thinking": "Gondolkodom",
+		"chat.cancelReply": "Válasz megszakítása",
 		"chat.new": "Új beszélgetés",
 		"chat.last": "Ebben a beszélgetésben még egy üzenetet küldhetsz.",
 		"chat.full": "Elérted az üzenetek számának felső határát ({limit}).",

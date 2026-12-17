@@ -18,12 +18,20 @@ async function redirectOf(run: () => Promise<unknown>): Promise<Redirect> {
 }
 
 describe('root layout load', () => {
+	it('offers a newly visited Memex alongside the ones already in the switcher', () => {
+		const previous = create('Dinner plans', 'en');
+		const id = create('Notes', 'en');
+		const cookies: Cookies = new FakeCookies({ memexes: previous });
+		const event = { cookies, params: { id }, locals: { locale: 'en' } } as LayoutServerLoadEvent;
+		expect(load(event)).toMatchObject({ memexes: [{ id }, { id: previous }] });
+	});
+
 	it('returns the cookie-ordered memexes as { id, title } plus the locale', () => {
 		const dinner = create('Dinner plans', 'en');
 		const supper = create('Supper plans', 'en');
 		const breakfast = create('Breakfast plans', 'en');
 		const cookies: Cookies = new FakeCookies({ memexes: [dinner, breakfast, supper].join(',') });
-		const event = { cookies, locals: { locale: 'de' } } as LayoutServerLoadEvent;
+		const event = { cookies, params: {}, locals: { locale: 'de' } } as LayoutServerLoadEvent;
 
 		expect(load(event)).toEqual({
 			locale: 'de',

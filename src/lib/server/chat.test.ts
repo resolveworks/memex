@@ -9,11 +9,11 @@ import {
 } from '@earendil-works/pi-ai';
 import type { ConversationId } from '@earendil-works/pi-durable';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { openChat, sendMessage, start, type Chat } from './agent';
+import { openChat, sendMessage, start, startChatSession, type Chat } from './agent';
 import { watchChat } from './chat-view';
 import { models } from '#lib/server/llm.js';
 import { create } from '#lib/server/memexes.js';
-import { search, wonder } from '#lib/server/storage.js';
+import { answer, forget, revise, search, wonder } from '#lib/server/storage.js';
 import { FakeCookies } from '../../tests/cookies';
 
 vi.mock('$app/env/public', () => ({ MAX_USER_MESSAGES: 2, MAX_MESSAGE_WORDS: 5 }));
@@ -33,6 +33,7 @@ const faux = fauxProvider({
 models.setProvider(faux.provider);
 const harness = await start();
 const cookies = new FakeCookies();
+startChatSession(cookies);
 afterAll(() => harness.close(context));
 
 async function finished(chat: Chat) {
@@ -41,8 +42,8 @@ async function finished(chat: Chat) {
 	}
 	throw new Error('Chat ended prematurely');
 }
-async function open(memexId: string, previous?: Chat, question?: string) {
-	const chat = await openChat({ memexId, previous: previous?.id, question }, cookies, 'sv');
+async function open(memexId: string, previous?: Chat) {
+	const chat = await openChat({ memexId, previous: previous?.id }, cookies, 'sv');
 	const messages = await finished(chat);
 	return { chat, messages };
 }
@@ -55,11 +56,10 @@ function tool(name: string, args: Record<string, string | string[]>) {
 }
 
 describe('server chat', () => {
-	it('greets once with the selected question and runs tools against the right memex', async () => {
+	it('greets with an open question and accepts a reply to a different one in the same chat', async () => {
 		const id = create('Tea Log', 'de');
 		const second = create('Other', 'en');
-		const question = wonder(id, 'Tee oder Kaffee?');
-		wonder(id, 'Welche Farbe?');
+		const greeting = wonder(id, 'Welche Farbe?');
 		const contexts: TranscriptContext[] = [];
 		faux.setResponses([
 			(c) => {
@@ -76,9 +76,12 @@ describe('server chat', () => {
 				return reply([fauxThinking('hidden'), fauxText('Saved.')]);
 			}
 		]);
-		const { chat, messages } = await open(id, undefined, question.id);
+		const { chat, messages } = await open(id);
 		expect(messages).toMatchObject([{ kind: 'assistant', text: 'Hej!' }]);
-		const output = await send(chat, 'Black tea.');
+		const question = wonder(id, 'Tee oder Kaffee?');
+		await sendMessage({ ...chat, text: 'Black tea.', reply: question }, cookies);
+		const output = await finished(chat);
+		expect(output[1]).toMatchObject({ kind: 'user', text: 'Black tea.', question: question.text });
 		expect(output.map((item) => (item.kind === 'tool' ? item.name : item.text))).toEqual([
 			'Hej!',
 			'Black tea.',
@@ -96,7 +99,10 @@ describe('server chat', () => {
 		expect(JSON.stringify(output)).not.toContain('waiting for you to greet');
 		expect(JSON.stringify(output)).not.toContain('Answered question');
 		expect(JSON.stringify(contexts[0].messages)).toContain('svenska');
-		expect(JSON.stringify(contexts[0].messages)).toContain(question.text);
+		expect(JSON.stringify(contexts[0].messages)).toContain(greeting.text);
+		expect(JSON.stringify(contexts[1].messages)).toContain(question.id);
+		expect(JSON.stringify(contexts[1].messages)).toContain(question.text);
+		expect(JSON.stringify(contexts[1].messages)).not.toContain(greeting.id);
 		expect(JSON.stringify(contexts[1].messages)).toContain('Tea Log');
 		expect(JSON.stringify(contexts[1].messages)).toContain('Deutsch');
 		expect(JSON.stringify(contexts[1].messages)).not.toContain('waiting for you to greet');
@@ -105,6 +111,30 @@ describe('server chat', () => {
 			{ text: 'Schwarzer Tee.', answers: question.id }
 		]);
 		expect(search(second, []).memories).toHaveLength(0);
+	});
+
+	it('rejects stale and foreign replies without spending a turn or substituting another question', async () => {
+		const id = create('Dinner', 'en');
+		const foreign = wonder(create('Other', 'en'), 'Who?');
+		const closed = wonder(id, 'When?');
+		const deleted = wonder(id, 'Why?');
+		const changed = wonder(id, 'Where?');
+		answer(id, closed.id, 'At eight.');
+		forget(id, deleted.id);
+		revise(id, changed.id, 'Which restaurant?');
+		faux.setResponses([reply('Hi'), reply('One'), reply('Two')]);
+		const { chat } = await open(id);
+		for (const question of [foreign, closed, deleted, changed]) {
+			await expect(
+				sendMessage({ ...chat, text: 'Here', reply: question }, cookies)
+			).rejects.toMatchObject({ status: 409 });
+		}
+		await send(chat, 'First');
+		const messages = await send(chat, 'Second');
+		expect(messages.filter((m) => m.kind === 'user')).toMatchObject([
+			{ text: 'First' },
+			{ text: 'Second' }
+		]);
 	});
 
 	it('records, revises and dismisses questions without changing their identity', async () => {
@@ -183,6 +213,7 @@ describe('server chat', () => {
 		const { chat } = await open(id);
 		expect(Object.keys(chat).sort()).toEqual(['id', 'memexId']);
 		const other = new FakeCookies();
+		startChatSession(other);
 		await expect(send({ ...chat, memexId: create('Other', 'en') }, 'Hi')).rejects.toMatchObject({
 			status: 404
 		});

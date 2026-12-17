@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -15,7 +16,7 @@
 		<Card>
 			<h2>{t('settings.memexHeading')}</h2>
 
-			<form class="stack" method="POST" action="?/rename">
+			<form class="stack" method="POST" action="?/rename" use:enhance>
 				<Field label={t('create.title')}>
 					<Input name="title" value={data.memex.title} required />
 				</Field>

@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Konverzácia",
 		"nav.language": "Jazyk",
 		"nav.memexes": "Memexy",
 		"nav.new": "Vytvoriť nový",
@@ -90,6 +91,7 @@
 		"chat.placeholder": "Správa pre Memex…",
 		"chat.send": "Odoslať",
 		"chat.thinking": "Premýšľam",
+		"chat.cancelReply": "Zrušiť odpoveď",
 		"chat.new": "Nová konverzácia",
 		"chat.last": "V tejto konverzácii môžeš poslať ešte jednu správu.",
 		"chat.full": "Počet správ dosiahol limit ({limit}).",

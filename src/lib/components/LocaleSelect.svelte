@@ -2,7 +2,6 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
-	import { clear } from '#lib/chat.svelte.js';
 	import { languages, languageName, t } from '#lib/i18n.js';
 	import Field from './Field.svelte';
 	import Select from './Select.svelte';
@@ -21,16 +20,7 @@
 	}
 </script>
 
-<form
-	bind:this={form}
-	method="POST"
-	action="?/locale"
-	use:enhance={() =>
-		async ({ update }) => {
-			await update();
-			await clear();
-		}}
->
+<form bind:this={form} method="POST" action="?/locale" use:enhance>
 	<Field label={t('nav.language')}>
 		<Select name="locale" label={t('nav.language')} value={locale} {options} onchange={choose} />
 	</Field>

@@ -4,4 +4,6 @@
 	let { data } = $props();
 </script>
 
-<Chat id={data.memex.id} question={data.question} />
+{#key data.memex.id}
+	<Chat id={data.memex.id} />
+{/key}

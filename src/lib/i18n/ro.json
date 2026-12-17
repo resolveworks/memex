@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Conversație",
 		"nav.language": "Limbă",
 		"nav.memexes": "Memexuri",
 		"nav.new": "Creează nou",
@@ -90,6 +91,7 @@
 		"chat.placeholder": "Mesaj către Memex…",
 		"chat.send": "Trimite",
 		"chat.thinking": "Se gândește",
+		"chat.cancelReply": "Anulează răspunsul",
 		"chat.new": "Conversație nouă",
 		"chat.last": "Mai poți trimite un singur mesaj în această conversație.",
 		"chat.full": "Ai atins limita de mesaje ({limit}).",

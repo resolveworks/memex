@@ -2,7 +2,10 @@
 	import type { ActivityItem } from './Activity.svelte';
 
 	type Message =
-		({ kind: 'tool' } & ActivityItem) | { kind: 'user' | 'assistant' | 'error'; text: string };
+		| ({ kind: 'tool' } & ActivityItem)
+		| { kind: 'user'; text: string; question?: string }
+		| { kind: 'assistant'; text: string }
+		| { kind: 'error'; text: string };
 	export type Item = Message & { key: string };
 </script>
 
@@ -28,7 +31,10 @@
 		{@html micromark(message.text, { extensions, htmlExtensions })}
 	</div>
 {:else}
-	<div class="bubble user">{message.text}</div>
+	<div class="bubble user">
+		{#if message.question}<blockquote>{message.question}</blockquote>{/if}
+		{message.text}
+	</div>
 {/if}
 
 <style>
@@ -46,6 +52,13 @@
 		color: var(--accent-ink);
 		border-bottom-right-radius: var(--radius-sm);
 		white-space: pre-wrap;
+	}
+
+	.bubble blockquote {
+		margin-block-end: var(--space-1);
+		padding-inline-start: var(--space-2);
+		border-inline-start: 2px solid currentColor;
+		font-size: 0.875rem;
 	}
 
 	.assistant {

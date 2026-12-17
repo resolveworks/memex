@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
-	import { chat, clear, open } from '#lib/chat.svelte.js';
+	import { onMount, tick, untrack } from 'svelte';
+	import { MAX_USER_MESSAGES } from '$app/env/public';
+	import { transcript } from '#lib/chat.remote.js';
+	import { chatFor } from '#lib/chat.svelte.js';
 	import ChatMessage from '#lib/ChatMessage.svelte';
 	import Composer from '#lib/Composer.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -8,21 +10,26 @@
 	import Thinking from '#lib/components/Thinking.svelte';
 	import { t } from '#lib/i18n.js';
 
-	let { id, question }: { id: string; question: string | undefined } = $props();
-
+	let { id }: { id: string } = $props();
 	let composer = $state<ReturnType<typeof Composer>>();
-
-	$effect(() => {
-		const target = { id, question };
-		untrack(() => void open(target.id, target.question));
-	});
-
-	let items = $derived(chat.messages);
-	let hasConversation = $derived(
+	const chat = untrack(() => chatFor(id));
+	const live = $derived(chat.ref && transcript(chat.ref));
+	const items = $derived(live?.current?.messages ?? []);
+	const remaining = $derived(
+		MAX_USER_MESSAGES - items.filter((item) => item.kind === 'user').length
+	);
+	const error = $derived(chat.failure ?? live?.error?.message);
+	const busy = $derived(chat.pending || live?.loading || live?.current?.busy);
+	const ready = $derived(!!live?.current && !live.error && !busy && remaining > 0);
+	const streamText = $derived(live?.current?.streaming ?? '');
+	const thinking = $derived(busy && !streamText);
+	const hasConversation = $derived(
 		items.some((item) => item.kind === 'user' || item.kind === 'error')
 	);
-	const streamText = $derived(chat.streaming);
-	const thinking = $derived(chat.busy && !streamText);
+
+	onMount(() => {
+		if (!chat.ref && !chat.pending && !chat.failure) void chat.restart();
+	});
 
 	let viewport = $state<HTMLDivElement>();
 	// Whether the view was at the bottom before the latest content arrived, so
@@ -36,7 +43,7 @@
 
 	$effect(() => {
 		void items.length;
-		void chat.error;
+		void error;
 		void thinking;
 		void streamText;
 		if (pinned && viewport) viewport.scrollTop = viewport.scrollHeight;
@@ -44,14 +51,18 @@
 
 	async function startConversation() {
 		pinned = true;
-		void clear();
+		void chat.restart();
 		await tick();
 		composer!.focus();
 	}
 </script>
 
 {#snippet newConversation()}
-	<Button type="button" onclick={startConversation} disabled={chat.full && chat.busy}>
+	<Button
+		type="button"
+		onclick={startConversation}
+		disabled={chat.pending || (remaining === 0 && busy)}
+	>
 		<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
 			<polyline points="1 4 1 10 7 10" />
 			<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
@@ -72,19 +83,24 @@
 			{#if thinking}
 				<Thinking />
 			{/if}
-			{#if chat.error}
-				<ChatMessage kind="error" text={chat.error} />
+			{#if error}
+				<ChatMessage kind="error" text={error} />
 			{/if}
-			{#if !chat.full && (hasConversation || chat.error)}
+			{#if remaining > 0 && (hasConversation || error)}
 				<div class="clear">{@render newConversation()}</div>
 			{/if}
 		</div>
 	</div>
 
 	<Footer>
-		{#key id}
-			<Composer bind:this={composer} {newConversation} onsubmit={() => (pinned = true)} />
-		{/key}
+		<Composer
+			bind:this={composer}
+			{chat}
+			{remaining}
+			{ready}
+			{newConversation}
+			onsubmit={() => (pinned = true)}
+		/>
 	</Footer>
 </div>
 

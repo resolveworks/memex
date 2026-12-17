@@ -34,7 +34,7 @@ function transcript(id: number, turns = 0, streaming = '') {
 async function open(memexId: string, turns = 0) {
 	transcript(1, turns);
 	vi.mocked(remote.open).mockResolvedValueOnce({ memexId, id: 1 });
-	const view = render(Chat, { id: memexId, question: undefined });
+	const view = render(Chat, { id: memexId });
 	await screen.findByText('Welcome 1');
 	return view;
 }
@@ -51,11 +51,12 @@ afterEach(() => {
 
 it('keeps the active conversation on remount and replaces it on restart', async () => {
 	const first = await open('one');
-	first.unmount();
-	render(Chat, { id: 'one', question: undefined });
-	await screen.findByText('Welcome 1');
-	vi.mocked(remote.send).mockRejectedValueOnce(new Error('Offline.'));
 	await enter('  Unsent draft\n');
+	first.unmount();
+	render(Chat, { id: 'one' });
+	await screen.findByText('Welcome 1');
+	expect(draft()).toHaveValue('  Unsent draft\n');
+	vi.mocked(remote.send).mockRejectedValueOnce(new Error('Offline.'));
 	await fireEvent.click(send());
 	expect(await screen.findByRole('alert')).toHaveTextContent('Offline.');
 	expect(draft()).toHaveValue('  Unsent draft\n');
@@ -133,4 +134,52 @@ it('keeps the draft until acceptance and never clears newer edits', async () => 
 	pending.resolve();
 	await tick();
 	expect(draft()).toHaveValue('Second');
+});
+
+it('keeps conversations and drafts independent when switching during a turn', async () => {
+	const first = await open('plans');
+	transcript(1, 1, 'Thinking aloud');
+	await enter('Next question');
+	first.unmount();
+	transcript(2);
+	vi.mocked(remote.open).mockResolvedValueOnce({ memexId: 'notes', id: 2 });
+	const second = render(Chat, { id: 'notes' });
+	await screen.findByText('Welcome 2');
+	expect(draft()).toHaveValue('');
+	await enter('A note');
+	expect(send()).toBeEnabled();
+	transcript(1, 1);
+	second.unmount();
+	const plans = render(Chat, { id: 'plans' });
+	await screen.findByText('Reply 1');
+	expect(draft()).toHaveValue('Next question');
+	await fireEvent.click(send());
+	expect(remote.send).toHaveBeenCalledWith(
+		expect.objectContaining({ memexId: 'plans', id: 1, text: 'Next question' })
+	);
+	plans.unmount();
+	render(Chat, { id: 'notes' });
+	await screen.findByText('Welcome 2');
+	expect(draft()).toHaveValue('A note');
+});
+
+it('returns to a pending opening without starting another or blocking a different Memex', async () => {
+	const opening = Promise.withResolvers<{ memexId: string; id: number }>();
+	vi.mocked(remote.open).mockReturnValueOnce(
+		Object.assign(opening.promise, { updates: () => opening.promise })
+	);
+	const first = render(Chat, { id: 'slow' });
+	await enter('Not sent');
+	first.unmount();
+	const other = await open('fast');
+	await enter('Ready');
+	expect(send()).toBeEnabled();
+	other.unmount();
+	render(Chat, { id: 'slow' });
+	expect(draft()).toHaveValue('Not sent');
+	expect(send()).toBeDisabled();
+	transcript(3);
+	opening.resolve({ memexId: 'slow', id: 3 });
+	await screen.findByText('Welcome 3');
+	expect(send()).toBeEnabled();
 });

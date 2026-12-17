@@ -5,6 +5,7 @@
 	import { page as currentPage } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import { chatFor } from '#lib/chat.svelte.js';
 	import type { ContentsItem } from '#lib/contents.js';
 	import { formatDate, t } from '#lib/i18n.js';
 	import Page from './Page.svelte';
@@ -71,10 +72,9 @@
 		return resolve(`${currentPage.url.pathname}?${search}`);
 	}
 
-	// A link to the chat that asks the question on open.
-	function askHref(item: ContentsItem): ResolvedPathname {
-		const search = new SvelteURLSearchParams({ question: item.id });
-		return resolve(`/[id=uuid]?${search}`, { id });
+	function answer(item: ContentsItem) {
+		chatFor(id).reply = { id: item.id, text: item.text };
+		goto(resolve('/[id=uuid]', { id }));
 	}
 
 	// Post to a named action without dropping the current search and page.
@@ -117,7 +117,13 @@
 		{:else}
 			<ul class="items">
 				{#each items as item (item.id)}
-					<li class="item" class:deleted={item.deletedAt !== null} id={`entry-${item.id}`}>
+					{@const entry = `entry-${item.id}`}
+					<li
+						class="item"
+						class:deleted={item.deletedAt !== null}
+						id={entry}
+						aria-current={currentPage.url.hash === `#${entry}` ? 'location' : undefined}
+					>
 						<div class="body">
 							<p class="text">{item.text}</p>
 
@@ -133,7 +139,9 @@
 									</span>
 								{/if}
 								{#if item.kind === 'question' && item.deletedAt === null}
-									<a href={askHref(item)}>{t('list.answerQuestion')}</a>
+									<button type="button" onclick={() => answer(item)}>
+										{t('list.answerQuestion')}
+									</button>
 								{/if}
 							</p>
 						</div>
@@ -303,7 +311,7 @@
 		border-block-end: 1px solid var(--line);
 	}
 
-	.item:target {
+	.item[aria-current] {
 		scroll-margin-block: var(--space-4);
 		background: var(--surface);
 		outline: 2px solid var(--accent);
@@ -340,8 +348,13 @@
 		font-size: 0.75rem;
 	}
 
-	.meta a {
+	.meta button {
+		color: var(--accent);
 		font-weight: 600;
+	}
+
+	.meta button:hover {
+		text-decoration: underline;
 	}
 
 	.history {

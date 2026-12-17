@@ -10,9 +10,7 @@
 		value,
 		options,
 		actions = [],
-		disabled = false,
 		onchange,
-		onhomeclick,
 		toolbar,
 		children
 	}: {
@@ -20,9 +18,7 @@
 		value: string;
 		options: SelectOption[];
 		actions?: SelectAction[];
-		disabled?: boolean;
 		onchange: (value: string) => void;
-		onhomeclick?: (event: MouseEvent) => void;
 		toolbar?: Snippet;
 		children: Snippet;
 	} = $props();
@@ -30,7 +26,7 @@
 
 <div class="app">
 	<Header>
-		<a class="title" href={home} onclick={onhomeclick}>Memex</a>
+		<a class="title" href={home}>Memex</a>
 		{#if options.length}
 			<Select
 				label={t('nav.memexes')}
@@ -38,12 +34,11 @@
 				{options}
 				{actions}
 				placeholder={t('nav.select')}
-				{disabled}
 				{onchange}
 			/>
 		{/if}
 		{#if toolbar}
-			<div class="actions">{@render toolbar()}</div>
+			<nav class="actions">{@render toolbar()}</nav>
 		{/if}
 	</Header>
 	<main>

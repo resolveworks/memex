@@ -5,13 +5,17 @@ import type { Cookies } from '@sveltejs/kit';
 import type { ActivityItem } from '#lib/Activity.svelte';
 import type { ActivityDetails } from './tools';
 import type { Item } from '#lib/ChatMessage.svelte';
-import { existing, type Chat } from './agent';
+import { existing, ReplyEntry, type Chat } from './agent';
 
 /** Only displayable chat data crosses the server boundary, never the raw watch or its deltas. */
 function display(view: ConversationView) {
 	const messages: Item[] = [];
 	const calls = new Map<string, ActivityItem>();
 	for (const entry of view.entries) {
+		if (ReplyEntry.is(entry)) {
+			messages.push({ key: `user-${entry.id}`, kind: 'user', ...entry.data });
+			continue;
+		}
 		for (const message of entry.model ?? []) {
 			if (message.role === 'user' && entry.kind === 'pi.user') {
 				messages.push({

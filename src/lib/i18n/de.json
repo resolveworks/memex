@@ -1,5 +1,6 @@
 {
 	"messages": {
+		"nav.chat": "Chat",
 		"nav.language": "Sprache",
 		"nav.memexes": "Memexe",
 		"nav.new": "Neu erstellen",
@@ -89,6 +90,7 @@
 		"chat.placeholder": "Nachricht an Memex…",
 		"chat.send": "Senden",
 		"chat.thinking": "Denkt nach",
+		"chat.cancelReply": "Antwort abbrechen",
 		"chat.new": "Neuer Chat",
 		"chat.last": "Du kannst in diesem Chat noch eine Nachricht senden.",
 		"chat.full": "Nachrichtenlimit erreicht ({limit}).",
