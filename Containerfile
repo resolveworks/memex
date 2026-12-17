@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # The server runs the agent. Mount data/ for both the shared memories and
 # Durable's private conversation database.
 
@@ -26,8 +24,10 @@ COPY --chown=node:node --from=build /app/node_modules ./node_modules
 COPY --chown=node:node --from=build /app/build ./build
 COPY --chown=node:node --from=build /app/drizzle ./drizzle
 
-RUN mkdir data && chown node:node data
+# BuildKit creates the mount point as node without executing target-architecture binaries.
 USER node
+WORKDIR /app/data
+WORKDIR /app
 
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 MAX_USER_MESSAGES=10 MAX_MESSAGE_WORDS=2000
 EXPOSE 3000
