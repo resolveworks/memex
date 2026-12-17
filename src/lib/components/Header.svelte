@@ -11,6 +11,7 @@
 	header {
 		flex-wrap: nowrap;
 		flex-shrink: 0;
+		min-inline-size: 0;
 		block-size: var(--chrome-h);
 		padding-inline: var(--space-3);
 		border-bottom: 1px solid var(--line);

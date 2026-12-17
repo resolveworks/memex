@@ -146,6 +146,7 @@
 		justify-content: space-between;
 		gap: var(--space-2);
 		width: 100%;
+		min-inline-size: 0;
 		padding: var(--space-2) var(--space-3);
 		border: 1px solid var(--line-strong);
 		border-radius: var(--radius);
@@ -165,6 +166,10 @@
 		cursor: default;
 	}
 
+	.trigger svg {
+		flex: none;
+	}
+
 	.value {
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -178,7 +183,7 @@
 		position-area: bottom span-right;
 		margin: var(--space-1) 0;
 		position-try-fallbacks: flip-block;
-		max-width: 24rem;
+		max-width: min(24rem, 100%);
 		max-height: 15rem;
 		overflow-y: auto;
 		padding: var(--space-1);
