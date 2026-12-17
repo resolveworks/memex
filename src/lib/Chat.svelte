@@ -13,7 +13,7 @@
 	let { id }: { id: string } = $props();
 	let composer = $state<ReturnType<typeof Composer>>();
 	const chat = untrack(() => chatFor(id));
-	const live = $derived(chat.ref && transcript(chat.ref));
+	const live = $derived(chat.conversation && transcript(chat.conversation));
 	const items = $derived(live?.current?.messages ?? []);
 	const remaining = $derived(
 		MAX_USER_MESSAGES - items.filter((item) => item.kind === 'user').length
@@ -28,7 +28,7 @@
 	);
 
 	onMount(() => {
-		if (!chat.ref && !chat.pending && !chat.failure) void chat.restart();
+		if (!chat.conversation && !chat.pending && !chat.failure) void chat.restart();
 	});
 
 	let viewport = $state<HTMLDivElement>();

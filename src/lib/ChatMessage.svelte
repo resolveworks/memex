@@ -3,7 +3,7 @@
 
 	type Message =
 		| ({ kind: 'tool' } & ActivityItem)
-		| { kind: 'user'; text: string; question?: string }
+		| { kind: 'user'; text: string; reference?: string }
 		| { kind: 'assistant'; text: string }
 		| { kind: 'error'; text: string };
 	export type Item = Message & { key: string };
@@ -11,6 +11,7 @@
 
 <script lang="ts">
 	import Activity from './Activity.svelte';
+	import Reference from './components/Reference.svelte';
 	import { micromark } from 'micromark';
 	import { gfm, gfmHtml } from 'micromark-extension-gfm';
 
@@ -32,7 +33,7 @@
 	</div>
 {:else}
 	<div class="bubble user">
-		{#if message.question}<blockquote>{message.question}</blockquote>{/if}
+		{#if message.reference !== undefined}<Reference text={message.reference} />{/if}
 		{message.text}
 	</div>
 {/if}
@@ -52,13 +53,6 @@
 		color: var(--accent-ink);
 		border-bottom-right-radius: var(--radius-sm);
 		white-space: pre-wrap;
-	}
-
-	.bubble blockquote {
-		margin-block-end: var(--space-1);
-		padding-inline-start: var(--space-2);
-		border-inline-start: 2px solid currentColor;
-		font-size: 0.875rem;
 	}
 
 	.assistant {

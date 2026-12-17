@@ -68,12 +68,13 @@ describe('ChatMessage', () => {
 		expect(screen.getByRole('alert')).toHaveTextContent('the model failed');
 	});
 
-	it('renders user items as plain text', () => {
-		render(ChatMessage, {
-			kind: 'user',
-			text: '**not markdown** <b>not bold</b>'
-		});
+	it('renders a selected entry as a plain-text quote separate from the user’s message', () => {
+		const reference = '**not markdown** <b>not bold</b>';
+		const text = 'Can you explain **this**?';
+		render(ChatMessage, { kind: 'user', text, reference });
 
-		expect(screen.getByText('**not markdown** <b>not bold</b>')).toBeInTheDocument();
+		expect(screen.getByRole('blockquote')).toHaveTextContent(reference);
+		expect(screen.getByRole('blockquote')).not.toHaveTextContent(text);
+		expect(screen.getByText(text)).toBeInTheDocument();
 	});
 });

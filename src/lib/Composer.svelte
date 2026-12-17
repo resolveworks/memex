@@ -4,6 +4,7 @@
 	import { wordCount } from './chat-limits';
 	import type { Chat } from './chat.svelte';
 	import Button from './components/Button.svelte';
+	import Reference from './components/Reference.svelte';
 	import { t } from './i18n';
 
 	let {
@@ -45,23 +46,12 @@
 </script>
 
 <div class="panel stack">
-	{#if chat.reply}
-		<div class="reply">
-			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-				<path d="m9 17-6-6 6-6M3 11h10a8 8 0 0 1 8 8" />
-			</svg>
-			<span id="reply-question">{chat.reply.text}</span>
-			<button
-				class="center"
-				type="button"
-				aria-label={t('chat.cancelReply')}
-				onclick={() => (chat.reply = undefined)}
-			>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-					<path d="m6 6 12 12M6 18 18 6" />
-				</svg>
-			</button>
-		</div>
+	{#if chat.reference}
+		<Reference
+			id="chat-reference"
+			text={chat.reference.text}
+			onremove={() => (chat.reference = undefined)}
+		/>
 	{/if}
 	{#if !full}
 		<form
@@ -77,7 +67,7 @@
 				onkeydown={onKeydown}
 				placeholder={t('chat.placeholder')}
 				aria-label={t('chat.placeholder')}
-				aria-describedby={chat.reply ? 'reply-question chat-hints' : 'chat-hints'}
+				aria-describedby={chat.reference ? 'chat-reference chat-hints' : 'chat-hints'}
 				aria-invalid={tooLong}></textarea>
 			<Button icon type="submit" disabled={!canSend} aria-label={t('chat.send')}>
 				<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -119,34 +109,6 @@
 		max-inline-size: var(--content-max);
 		margin-inline: auto;
 		gap: 0;
-	}
-
-	.reply {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr) auto;
-		align-items: center;
-		gap: var(--space-2);
-		margin-block-end: var(--space-2);
-		padding-inline: var(--space-3);
-		border-inline-start: 2px solid var(--accent);
-		color: var(--ink-soft);
-		font-size: 0.875rem;
-	}
-
-	.reply span {
-		max-block-size: 4.5em;
-		overflow: auto;
-		overflow-wrap: anywhere;
-	}
-
-	.reply button {
-		inline-size: var(--space-6);
-		block-size: var(--space-6);
-		border-radius: var(--radius-full);
-	}
-
-	.reply button:hover {
-		background: var(--fill);
 	}
 
 	.hints {

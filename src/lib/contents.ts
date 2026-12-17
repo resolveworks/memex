@@ -6,11 +6,14 @@ export interface Revision {
 	deletedAt: string | null;
 }
 
-/** One resolved memory or question with everything the contents view needs. */
-export interface ContentsItem {
+export interface EntryReference {
 	id: string;
 	kind: 'memory' | 'question';
 	text: string;
+}
+
+/** One resolved memory or question with everything the contents view needs. */
+export interface ContentsItem extends EntryReference {
 	createdAt: string;
 	updatedAt: string;
 	deletedAt: string | null;

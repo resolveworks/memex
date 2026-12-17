@@ -12,6 +12,7 @@ export const transcript = query.live('unchecked', (chat: Chat) => {
 	return watchChat(chat, cookies, request.signal);
 });
 
-export const send = command('unchecked', (input: ChatInput) =>
-	sendMessage(input, getRequestEvent().cookies)
-);
+export const send = command('unchecked', (input: ChatInput) => {
+	const { cookies, locals } = getRequestEvent();
+	return sendMessage(input, cookies, locals.locale);
+});

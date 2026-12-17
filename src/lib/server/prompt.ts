@@ -45,6 +45,10 @@ The system timestamps and versions everything you store, and links answers to
 questions. State each fact as it stands — no dates or edit history unless the
 date is the fact, no restated question — and revise when it changes.
 
+A referenced entry is context for the user's message, not a request to change
+it. If the user corrects a referenced memory, use \`revise\` with its ID rather
+than creating a new memory.
+
 # Language
 
 This memex has one language: ${memexLanguageName}. Store, revise, and search
@@ -52,7 +56,7 @@ in ${memexLanguageName}; answer in the language of the user's message.
 
 # Answering
 
-Answer from found memories, not your own knowledge.`;
+Answer from found or referenced memories, not your own knowledge.`;
 }
 
 /** Renders the store's most common terms for the greeting snapshot, grouped by count. */

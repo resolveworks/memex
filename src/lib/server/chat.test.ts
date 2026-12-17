@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import {
+	contentText,
 	fauxAssistantMessage as reply,
 	fauxProvider,
 	fauxText,
@@ -9,11 +10,11 @@ import {
 } from '@earendil-works/pi-ai';
 import type { ConversationId } from '@earendil-works/pi-durable';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { openChat, sendMessage, start, startChatSession, type Chat } from './agent';
+import { openChat, sendMessage, start, startChatSession, type Chat, type ChatInput } from './agent';
 import { watchChat } from './chat-view';
 import { models } from '#lib/server/llm.js';
 import { create } from '#lib/server/memexes.js';
-import { answer, forget, revise, search, wonder } from '#lib/server/storage.js';
+import { answer, forget, remember, revise, search, wonder } from '#lib/server/storage.js';
 import { FakeCookies } from '../../tests/cookies';
 
 vi.mock('$app/env/public', () => ({ MAX_USER_MESSAGES: 2, MAX_MESSAGE_WORDS: 5 }));
@@ -47,8 +48,11 @@ async function open(memexId: string, previous?: Chat) {
 	const messages = await finished(chat);
 	return { chat, messages };
 }
+function submit(input: ChatInput, locale = 'en') {
+	return sendMessage(input, cookies, locale);
+}
 async function send(chat: Chat, text: string) {
-	await sendMessage({ ...chat, text }, cookies);
+	await submit({ ...chat, text });
 	return finished(chat);
 }
 function tool(name: string, args: Record<string, string | string[]>) {
@@ -79,9 +83,10 @@ describe('server chat', () => {
 		const { chat, messages } = await open(id);
 		expect(messages).toMatchObject([{ kind: 'assistant', text: 'Hej!' }]);
 		const question = wonder(id, 'Tee oder Kaffee?');
-		await sendMessage({ ...chat, text: 'Black tea.', reply: question }, cookies);
+		const reference = { kind: 'question' as const, id: question.id, text: question.text };
+		await submit({ ...chat, text: 'Black tea.', reference });
 		const output = await finished(chat);
-		expect(output[1]).toMatchObject({ kind: 'user', text: 'Black tea.', question: question.text });
+		expect(output[1]).toMatchObject({ kind: 'user', text: 'Black tea.', reference: question.text });
 		expect(output.map((item) => (item.kind === 'tool' ? item.name : item.text))).toEqual([
 			'Hej!',
 			'Black tea.',
@@ -100,7 +105,7 @@ describe('server chat', () => {
 		expect(JSON.stringify(output)).not.toContain('Answered question');
 		expect(JSON.stringify(contexts[0].messages)).toContain('svenska');
 		expect(JSON.stringify(contexts[0].messages)).toContain(greeting.text);
-		expect(JSON.stringify(contexts[1].messages)).toContain(question.id);
+		expect(JSON.stringify(contexts[1].messages)).toContain(`[question] ${question.id}`);
 		expect(JSON.stringify(contexts[1].messages)).toContain(question.text);
 		expect(JSON.stringify(contexts[1].messages)).not.toContain(greeting.id);
 		expect(JSON.stringify(contexts[1].messages)).toContain('Tea Log');
@@ -113,29 +118,106 @@ describe('server chat', () => {
 		expect(search(second, []).memories).toHaveLength(0);
 	});
 
-	it('rejects stale and foreign replies without spending a turn or substituting another question', async () => {
+	it('keeps the first answer if someone settles the question while chat is thinking', async () => {
 		const id = create('Dinner', 'en');
-		const foreign = wonder(create('Other', 'en'), 'Who?');
-		const closed = wonder(id, 'When?');
-		const deleted = wonder(id, 'Why?');
-		const changed = wonder(id, 'Where?');
-		answer(id, closed.id, 'At eight.');
-		forget(id, deleted.id);
-		revise(id, changed.id, 'Which restaurant?');
-		faux.setResponses([reply('Hi'), reply('One'), reply('Two')]);
+		const question = wonder(id, 'When is dinner?');
+		faux.setResponses([
+			reply('Hi'),
+			() => {
+				answer(id, question.id, 'Dinner is at seven.');
+				return tool('answer', { question: question.id, text: 'Dinner is at eight.' });
+			},
+			reply('Someone already answered.')
+		]);
 		const { chat } = await open(id);
-		for (const question of [foreign, closed, deleted, changed]) {
-			await expect(
-				sendMessage({ ...chat, text: 'Here', reply: question }, cookies)
-			).rejects.toMatchObject({ status: 409 });
-		}
-		await send(chat, 'First');
-		const messages = await send(chat, 'Second');
-		expect(messages.filter((m) => m.kind === 'user')).toMatchObject([
-			{ text: 'First' },
-			{ text: 'Second' }
+		await submit({
+			...chat,
+			text: 'At eight.',
+			reference: { kind: 'question', id: question.id, text: question.text }
+		});
+		expect(await finished(chat)).toContainEqual(
+			expect.objectContaining({ name: 'answer', status: 'failed' })
+		);
+		expect(search(id, []).memories).toMatchObject([
+			{ answers: question.id, text: 'Dinner is at seven.' }
 		]);
 	});
+
+	it('gives the model the exact selected memory to discuss or correct in the same chat', async () => {
+		const id = create('Dinner', 'en');
+		const { id: entryId, text } = remember(id, 'Dinner is at "seven".\nBring dessert.');
+		const reference = { kind: 'memory' as const, id: entryId, text };
+		let discussed: string[] = [];
+		faux.setResponses([
+			reply('Hi'),
+			(c) => {
+				discussed = c.messages.filter((m) => m.role === 'user').map((m) => contentText(m.content));
+				return reply('Dinner is at seven.');
+			},
+			tool('revise', { id: entryId, text: 'Dinner is at eight. Bring dessert.' }),
+			reply('Updated.')
+		]);
+		const { chat } = await open(id);
+		await submit({ ...chat, text: 'What time is that?', reference });
+		await finished(chat);
+		expect(discussed).toEqual([
+			`Referenced [memory] ${entryId}: ${JSON.stringify(text)}\n\nWhat time is that?`
+		]);
+		expect(search(id, []).memories).toMatchObject([{ id: entryId, text }]);
+
+		await submit({ ...chat, text: 'Now it is at eight.', reference });
+		const output = await finished(chat);
+		expect(output.filter((m) => m.kind === 'user')).toMatchObject([
+			{ text: 'What time is that?', reference: text },
+			{ text: 'Now it is at eight.', reference: text }
+		]);
+		expect(output).toContainEqual(expect.objectContaining({ name: 'revise', status: 'done' }));
+		expect(search(id, []).memories).toMatchObject([
+			{ id: entryId, text: 'Dinner is at eight. Bring dessert.' }
+		]);
+	});
+
+	it.each([
+		['question', wonder],
+		['memory', remember]
+	] as const)(
+		'rejects stale, foreign or mismatched %s references without spending a turn',
+		async (kind, record) => {
+			const id = create('Dinner', 'en');
+			const foreign = record(create('Other', 'en'), 'Noon');
+			const deleted = record(id, 'Afternoon');
+			const changed = record(id, 'Evening');
+			const live = record(id, 'Morning');
+			forget(id, deleted.id);
+			revise(id, changed.id, 'Later');
+			faux.setResponses([reply('Hi'), reply('One'), reply('Two')]);
+			const { chat } = await open(id);
+			const stale = [foreign, deleted, changed].map(({ id, text }) => ({ id, text, kind }));
+			stale.push({
+				id: live.id,
+				text: live.text,
+				kind: kind === 'question' ? 'memory' : 'question'
+			});
+			if (kind === 'question') {
+				const closed = wonder(id, 'When?');
+				const settled = answer(id, closed.id, 'At eight.');
+				forget(id, settled.id);
+				stale.push({ id: closed.id, text: closed.text, kind });
+			}
+			for (const reference of stale) {
+				await expect(submit({ ...chat, text: 'Here', reference }, 'sv')).rejects.toMatchObject({
+					status: 409,
+					body: { message: 'Den här posten har ändrats eller är inte längre tillgänglig.' }
+				});
+			}
+			await send(chat, 'First');
+			const messages = await send(chat, 'Second');
+			expect(messages.filter((m) => m.kind === 'user')).toMatchObject([
+				{ text: 'First' },
+				{ text: 'Second' }
+			]);
+		}
+	);
 
 	it('records, revises and dismisses questions without changing their identity', async () => {
 		const id = create('Plans', 'en');
@@ -199,7 +281,7 @@ describe('server chat', () => {
 			reply('Fresh')
 		]);
 		const { chat } = await open(memexId);
-		await sendMessage({ ...chat, text: 'Wait' }, cookies);
+		await submit({ ...chat, text: 'Wait' });
 		await started.promise;
 		const fresh = await open(memexId, chat);
 		expect(fresh.messages).toMatchObject([{ text: 'Fresh' }]);
@@ -217,7 +299,7 @@ describe('server chat', () => {
 		await expect(send({ ...chat, memexId: create('Other', 'en') }, 'Hi')).rejects.toMatchObject({
 			status: 404
 		});
-		await expect(sendMessage({ ...chat, text: 'Hi' }, other)).rejects.toMatchObject({
+		await expect(sendMessage({ ...chat, text: 'Hi' }, other, 'en')).rejects.toMatchObject({
 			status: 404
 		});
 		await expect(watchChat(chat, other, new AbortController().signal).next()).rejects.toMatchObject(
@@ -244,7 +326,7 @@ describe('server chat', () => {
 		for await (const view of stream) {
 			if (view.busy) continue;
 			if (view.messages.length === 1) {
-				await sendMessage({ ...chat, text: 'When?' }, cookies);
+				await submit({ ...chat, text: 'When?' });
 				continue;
 			}
 			expect(view.messages).toMatchObject([
@@ -262,7 +344,7 @@ describe('server chat', () => {
 		const pending = Promise.withResolvers<ReturnType<typeof reply>>();
 		faux.setResponses([reply('Hi'), () => pending.promise, reply('Saved')]);
 		const { chat } = await open(id);
-		await sendMessage({ ...chat, text: 'Tea' }, cookies);
+		await submit({ ...chat, text: 'Tea' });
 		const controller = new AbortController();
 		const stream = watchChat(chat, cookies, controller.signal);
 		expect((await stream.next()).value).toMatchObject({ busy: true });
@@ -284,7 +366,7 @@ describe('server chat', () => {
 		const pending = Promise.withResolvers<ReturnType<typeof reply>>();
 		faux.setResponses([reply('Hi'), () => pending.promise, reply('Two')]);
 		const { chat } = await open(id);
-		await sendMessage({ ...chat, text: 'One' }, cookies);
+		await submit({ ...chat, text: 'One' });
 		try {
 			await expect(send(chat, 'Concurrent')).rejects.toMatchObject({ status: 409 });
 		} finally {

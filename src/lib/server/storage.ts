@@ -207,15 +207,20 @@ export function openQuestions(memexId: string): number {
 	return row!.count;
 }
 
-/** A specific open question for a reply, or a random one for the greeting. */
-export function openQuestion(memexId: string, id?: string): Question | undefined {
+/** A random open question for the greeting. */
+export function openQuestion(memexId: string): Question | undefined {
 	const [resolved] = resolve(memexId, {
 		kind: 'question',
-		id,
-		random: id === undefined,
+		random: true,
 		limit: 1
 	});
 	return resolved ? toQuestion(resolved) : undefined;
+}
+
+/** Resolves a selected memory or question as it currently appears in live Contents. */
+export function liveEntry(memexId: string, id: string): Entry | undefined {
+	const [resolved] = resolve(memexId, { id, limit: 1 });
+	return resolved ? toEntry(resolved) : undefined;
 }
 
 /** Total number of live memories in a memex. */

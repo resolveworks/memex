@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { isHttpError } from '@sveltejs/kit';
 import * as remote from './chat.remote';
+import type { EntryReference } from './contents';
 
 function reason(cause: unknown) {
 	return isHttpError(cause) ? cause.body.message : String(cause);
@@ -8,9 +9,9 @@ function reason(cause: unknown) {
 
 export class Chat {
 	readonly memexId: string;
-	ref = $state.raw<Awaited<ReturnType<typeof remote.open>>>();
+	conversation = $state.raw<Awaited<ReturnType<typeof remote.open>>>();
 	draft = $state('');
-	reply = $state.raw<{ id: string; text: string }>();
+	reference = $state.raw<EntryReference>();
 	failure = $state<string>();
 	// Remote commands' pending counts span all Memexes, not just this one.
 	pending = $state(false);
@@ -20,12 +21,12 @@ export class Chat {
 	}
 
 	async restart() {
-		const previous = this.ref?.id;
-		this.ref = undefined;
+		const previous = this.conversation?.id;
+		this.conversation = undefined;
 		this.failure = undefined;
 		this.pending = true;
 		try {
-			this.ref = await remote.open({ memexId: this.memexId, previous });
+			this.conversation = await remote.open({ memexId: this.memexId, previous });
 		} catch (cause) {
 			this.failure = reason(cause);
 		} finally {
@@ -34,14 +35,14 @@ export class Chat {
 	}
 
 	async send() {
-		if (!this.ref) throw new Error('No chat open.');
-		const { draft, reply } = this;
+		if (!this.conversation) throw new Error('No chat open.');
+		const { draft, reference } = this;
 		this.failure = undefined;
 		this.pending = true;
 		try {
-			await remote.send({ ...this.ref, text: draft.trim(), reply });
+			await remote.send({ ...this.conversation, text: draft.trim(), reference });
 			if (this.draft === draft) this.draft = '';
-			if (this.reply === reply) this.reply = undefined;
+			if (this.reference === reference) this.reference = undefined;
 		} catch (cause) {
 			this.failure = reason(cause);
 		} finally {
@@ -50,7 +51,6 @@ export class Chat {
 	}
 }
 
-// Only the browser's chat page and the Contents reply action access this map.
 // Live queries belong to the mounted view, not to the tab's retained drafts.
 const chats = new SvelteMap<string, Chat>();
 

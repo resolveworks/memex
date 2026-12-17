@@ -6,7 +6,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { chatFor } from '#lib/chat.svelte.js';
-	import type { ContentsItem } from '#lib/contents.js';
+	import type { ContentsItem, EntryReference } from '#lib/contents.js';
 	import { formatDate, t } from '#lib/i18n.js';
 	import Page from './Page.svelte';
 
@@ -72,8 +72,8 @@
 		return resolve(`${currentPage.url.pathname}?${search}`);
 	}
 
-	function answer(item: ContentsItem) {
-		chatFor(id).reply = { id: item.id, text: item.text };
+	function referTo({ id: entryId, kind, text }: EntryReference) {
+		chatFor(id).reference = { id: entryId, kind, text };
 		goto(resolve('/[id=uuid]', { id }));
 	}
 
@@ -83,6 +83,19 @@
 		return search ? `?${search}&/${name}` : `?/${name}`;
 	}
 </script>
+
+{#snippet restore(entryId: string, seq?: number)}
+	<form method="POST" action={action(seq === undefined ? 'restore' : 'revert')} use:enhance>
+		<input type="hidden" name="id" value={entryId} />
+		{#if seq !== undefined}<input type="hidden" name="seq" value={seq} />{/if}
+		<button class="restore center" type="submit" aria-label={t('list.restore')}>
+			<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+				<polyline points="1 4 1 10 7 10" />
+				<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+			</svg>
+		</button>
+	</form>
+{/snippet}
 
 <Page width="var(--content-max)">
 	<div class="list stack">
@@ -138,9 +151,9 @@
 										<time datetime={item.updatedAt}>{formatDate(item.updatedAt)}</time>
 									</span>
 								{/if}
-								{#if item.kind === 'question' && item.deletedAt === null}
-									<button type="button" onclick={() => answer(item)}>
-										{t('list.answerQuestion')}
+								{#if item.deletedAt === null}
+									<button type="button" onclick={() => referTo(item)}>
+										{t(item.kind === 'question' ? 'list.answerQuestion' : 'list.discuss')}
 									</button>
 								{/if}
 							</p>
@@ -161,15 +174,7 @@
 								</button>
 							</form>
 						{:else}
-							<form method="POST" action={action('restore')} use:enhance>
-								<input type="hidden" name="id" value={item.id} />
-								<button class="restore center" type="submit" aria-label={t('list.restore')}>
-									<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-										<polyline points="1 4 1 10 7 10" />
-										<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-									</svg>
-								</button>
-							</form>
+							{@render restore(item.id)}
 						{/if}
 
 						{#if item.revisions.length > 1}
@@ -193,20 +198,7 @@
 												</div>
 											</div>
 											{#if item.deletedAt === null}
-												<form method="POST" action={action('revert')} use:enhance>
-													<input type="hidden" name="id" value={item.id} />
-													<input type="hidden" name="seq" value={revision.seq} />
-													<button
-														class="restore-version center"
-														type="submit"
-														aria-label={t('list.restore')}
-													>
-														<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-															<polyline points="1 4 1 10 7 10" />
-															<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-														</svg>
-													</button>
-												</form>
+												{@render restore(item.id, revision.seq)}
 											{/if}
 										</li>
 									{/each}
@@ -426,8 +418,7 @@
 	}
 
 	.delete,
-	.restore,
-	.restore-version {
+	.restore {
 		inline-size: 2rem;
 		block-size: 2rem;
 		border-radius: var(--radius);
@@ -439,8 +430,7 @@
 		color: var(--danger);
 	}
 
-	.restore:hover,
-	.restore-version:hover {
+	.restore:hover {
 		background: var(--fill);
 		color: var(--accent);
 	}

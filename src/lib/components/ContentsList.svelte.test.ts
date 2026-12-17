@@ -46,7 +46,13 @@ function item(
 
 function renderList(
 	items: ContentsItem[],
-	overrides: Partial<{ query: string; includeDeleted: boolean; page: number; pages: number }> = {}
+	overrides: Partial<{
+		id: string;
+		query: string;
+		includeDeleted: boolean;
+		page: number;
+		pages: number;
+	}> = {}
 ): void {
 	render(ContentsList, {
 		props: { id: memex, items, query: '', includeDeleted: false, page: 1, pages: 1, ...overrides }
@@ -71,40 +77,53 @@ describe('ContentsList', () => {
 		expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(2);
 	});
 
-	it('attaches a question to the existing draft until cancelled or sent', async () => {
-		const question = { id: 'q1', text: 'When is sushi day?' };
-		vi.mocked(remote.open).mockResolvedValueOnce({ memexId: memex, id: 1 });
-		const chat = render(Chat, { id: memex });
-		await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Friday' } });
-		chat.unmount();
-		renderList([item({ ...question, kind: 'question' })]);
-		const answer = screen.getByRole('button', { name: 'Answer question' });
-		await fireEvent.click(answer);
-		expect(goto).toHaveBeenCalledWith(`/${memex}`);
-		render(Chat, { id: memex });
-		const draft = screen.getByRole('textbox');
-		expect(draft).toHaveAccessibleDescription(/When is sushi day\?/);
-		expect(draft).toHaveValue('Friday');
-		await fireEvent.click(screen.getByRole('button', { name: 'Cancel reply' }));
-		expect(draft).toHaveValue('Friday');
-		expect(screen.queryByRole('button', { name: 'Cancel reply' })).toBeNull();
-		await fireEvent.click(answer);
-		const send = screen.getByRole('button', { name: 'Send' });
-		vi.mocked(remote.send).mockRejectedValueOnce(new Error('Offline.'));
-		await fireEvent.click(send);
-		expect(await screen.findByRole('alert')).toHaveTextContent('Offline.');
-		expect(draft).toHaveAccessibleDescription(/When is sushi day\?/);
-		expect(draft).toHaveValue('Friday');
-		await fireEvent.click(send);
-		expect(remote.send).toHaveBeenCalledWith({
-			memexId: memex,
-			id: 1,
-			text: 'Friday',
-			reply: question
-		});
-		expect(draft).toHaveValue('');
-		expect(screen.queryByRole('button', { name: 'Cancel reply' })).toBeNull();
-	});
+	it.each([
+		['question', 'Answer question', 'When is sushi day?'],
+		['memory', 'Discuss in chat', 'Sushi on Thursdays']
+	] as const)(
+		'attaches a %s to the existing draft until dismissed or sent',
+		async (kind, label, text) => {
+			const id = crypto.randomUUID();
+			const reference = { id: 'selected', kind, text };
+			vi.mocked(remote.open).mockResolvedValueOnce({ memexId: id, id: 1 });
+			const chat = render(Chat, { id });
+			await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Friday' } });
+			chat.unmount();
+			const otherKind = kind === 'question' ? 'memory' : 'question';
+			renderList([item(reference), item({ id: 'other', kind: otherKind, text: 'Other entry' })], {
+				id
+			});
+			const select = screen.getByRole('button', { name: label });
+			await fireEvent.click(select);
+			expect(goto).toHaveBeenCalledWith(`/${id}`);
+			render(Chat, { id });
+			const draft = screen.getByRole('textbox');
+			expect(draft).toHaveAccessibleDescription(new RegExp(RegExp.escape(text)));
+			expect(draft).toHaveValue('Friday');
+			const otherLabel = kind === 'question' ? 'Discuss in chat' : 'Answer question';
+			await fireEvent.click(screen.getByRole('button', { name: otherLabel }));
+			expect(draft).toHaveAccessibleDescription(/Other entry/);
+			await fireEvent.click(screen.getByRole('button', { name: 'Remove reference' }));
+			expect(draft).toHaveValue('Friday');
+			expect(screen.queryByRole('button', { name: 'Remove reference' })).toBeNull();
+			await fireEvent.click(select);
+			const send = screen.getByRole('button', { name: 'Send' });
+			vi.mocked(remote.send).mockRejectedValueOnce(new Error('Offline.'));
+			await fireEvent.click(send);
+			expect(await screen.findByRole('alert')).toHaveTextContent('Offline.');
+			expect(draft).toHaveAccessibleDescription(new RegExp(RegExp.escape(text)));
+			expect(draft).toHaveValue('Friday');
+			await fireEvent.click(send);
+			expect(remote.send).toHaveBeenLastCalledWith({
+				memexId: id,
+				id: 1,
+				text: 'Friday',
+				reference
+			});
+			expect(draft).toHaveValue('');
+			expect(screen.queryByRole('button', { name: 'Remove reference' })).toBeNull();
+		}
+	);
 
 	it('shows earlier versions in the history and a restore action for each', () => {
 		renderList([
@@ -136,9 +155,10 @@ describe('ContentsList', () => {
 		expect(screen.getAllByText('Sushi on Saturdays')).toHaveLength(1);
 		expect(screen.getByText('Sushi on Fridays')).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
+		expect(screen.getAllByRole('button', { name: 'Discuss in chat' })).toHaveLength(1);
 	});
 
-	it('offers restore instead of delete for a forgotten entry', () => {
+	it('offers restore instead of delete or chat actions for forgotten entries', () => {
 		renderList(
 			[
 				item({
@@ -147,14 +167,17 @@ describe('ContentsList', () => {
 					text: 'Sushi on Fridays',
 					deletedAt: '2025-11-06T10:00:00.000Z'
 				}),
-				item({ id: '2', kind: 'memory', text: 'Tacos on Tuesdays' })
+				item({ id: '2', kind: 'memory', text: 'Tacos on Tuesdays' }),
+				item({ id: '3', kind: 'question', text: 'When is lunch?', deletedAt: at })
 			],
 			{ includeDeleted: true }
 		);
 
 		expect(screen.getByText('Sushi on Fridays')).toBeInTheDocument();
-		expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(1);
+		expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(2);
 		expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
+		expect(screen.getAllByRole('button', { name: 'Discuss in chat' })).toHaveLength(1);
+		expect(screen.queryByRole('button', { name: 'Answer question' })).toBeNull();
 	});
 
 	it('navigates with the deleted param when the toggle is checked', async () => {

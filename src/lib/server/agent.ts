@@ -17,11 +17,13 @@ import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite
 import { error, type Cookies } from '@sveltejs/kit';
 import { MAX_MESSAGE_WORDS, MAX_USER_MESSAGES } from '$app/env/public';
 import { wordCount } from '#lib/chat-limits.js';
+import type { EntryReference } from '#lib/contents.js';
+import { messages } from '#lib/languages.js';
 import { ChatDoc } from './chat-doc';
 import { models } from './llm';
 import { requireMemex } from './memexes';
 import { greeting, systemPrompt } from './prompt';
-import { openQuestion } from './storage';
+import { liveEntry } from './storage';
 import { tools } from './tools';
 
 const session = 'chat-session';
@@ -85,8 +87,8 @@ export async function start() {
 
 export type Chat = { memexId: string; id: number };
 export type Opening = { memexId: string; previous?: number };
-export type ChatInput = Chat & { text: string; reply?: { id: string; text: string } };
-export const ReplyEntry = defineEntry<{ text: string; question: string }>('memex.reply');
+export type ChatInput = Chat & { text: string; reference?: EntryReference };
+export const ReferenceEntry = defineEntry<{ text: string; reference: string }>('memex.reference');
 
 // Establish the cookie before navigation can launch overlapping first chats.
 export function startChatSession(cookies: Cookies) {
@@ -148,21 +150,26 @@ export async function openChat(input: Opening, cookies: Cookies, locale: string)
 	return { memexId, id: conversation.id };
 }
 
-function userInput({ memexId, text, reply }: ChatInput): InputSubmissionDraft {
+function userInput({ memexId, text, reference }: ChatInput, locale: string): InputSubmissionDraft {
 	const input = { type: 'input', content: text, whenBusy: 'reject' } as const;
-	if (reply === undefined) return input;
-	if (typeof reply?.id !== 'string' || typeof reply.text !== 'string') error(400, 'Invalid reply.');
-	const question = openQuestion(memexId, reply.id);
-	if (!question || question.text !== reply.text)
-		error(409, 'This question has changed or is no longer open.');
+	if (reference === undefined) return input;
+	if (
+		typeof reference?.id !== 'string' ||
+		typeof reference.text !== 'string' ||
+		(reference.kind !== 'memory' && reference.kind !== 'question')
+	)
+		error(400, 'Invalid reference.');
+	const entry = liveEntry(memexId, reference.id);
+	if (!entry || entry.kind !== reference.kind || entry.text !== reference.text)
+		error(409, messages[locale]['chat.staleReference']);
 	return {
 		...input,
-		content: `Reply to open question ${question.id}: ${JSON.stringify(question.text)}\n\n${text}`,
-		entry: { kind: ReplyEntry.kind, data: { text, question: question.text } }
+		content: `Referenced [${entry.kind}] ${entry.id}: ${JSON.stringify(entry.text)}\n\n${text}`,
+		entry: { kind: ReferenceEntry.kind, data: { text, reference: entry.text } }
 	};
 }
 
-export async function sendMessage(input: ChatInput, cookies: Cookies) {
+export async function sendMessage(input: ChatInput, cookies: Cookies, locale: string) {
 	if (typeof input?.text !== 'string' || !input.text.trim()) error(400, 'Invalid chat message.');
 	if (wordCount(input.text) > MAX_MESSAGE_WORDS)
 		error(413, `A message can hold at most ${MAX_MESSAGE_WORDS} words.`);
@@ -176,7 +183,7 @@ export async function sendMessage(input: ChatInput, cookies: Cookies) {
 			// Only a real user turn can enable tools. A rejected input rolls this back too.
 			if (!chat.messages) await configure(tx, conversation.id, { tools: null });
 			chat.messages++;
-			await conversation.admit(tx, userInput(input));
+			await conversation.admit(tx, userInput(input, locale));
 		}, context);
 	} catch (cause) {
 		if (cause instanceof ConversationBusy) error(409, 'Chat is busy.');
