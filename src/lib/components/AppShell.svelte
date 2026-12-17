@@ -1,12 +1,10 @@
 <script lang="ts">
-	import type { ResolvedPathname } from '$app/types';
 	import type { Snippet } from 'svelte';
 	import { t } from '#lib/i18n.js';
 	import Header from './Header.svelte';
 	import Select, { type SelectAction, type SelectOption } from './Select.svelte';
 
 	let {
-		home,
 		value,
 		options,
 		actions = [],
@@ -14,7 +12,6 @@
 		toolbar,
 		children
 	}: {
-		home: ResolvedPathname;
 		value: string;
 		options: SelectOption[];
 		actions?: SelectAction[];
@@ -26,7 +23,6 @@
 
 <div class="app">
 	<Header>
-		<a class="title" href={home}>Memex</a>
 		{#if options.length}
 			<Select
 				label={t('nav.memexes')}
@@ -53,19 +49,6 @@
 		display: grid;
 		grid-template-rows: auto 1fr;
 		min-block-size: 100dvh;
-	}
-
-	.title {
-		font-size: 1.0625rem;
-		font-weight: 600;
-		letter-spacing: -0.02em;
-		color: var(--ink);
-		white-space: nowrap;
-	}
-
-	.title:hover {
-		color: var(--accent);
-		text-decoration: none;
 	}
 
 	.actions {

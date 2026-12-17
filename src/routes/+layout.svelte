@@ -18,11 +18,6 @@
 	);
 	const memexActions = $derived([{ href: resolve('/'), label: t('nav.new') }]);
 
-	// The title returns to the open memex's chat, or home when none is open.
-	const home = $derived(
-		page.data.memex ? resolve('/[id=uuid]', { id: page.data.memex.id }) : resolve('/')
-	);
-
 	function switchMemex(id: string) {
 		if (id === page.params.id) return;
 		goto(resolve('/[id=uuid]', { id }));
@@ -54,7 +49,6 @@
 </svelte:head>
 
 <AppShell
-	{home}
 	value={page.params.id ?? ''}
 	options={memexOptions}
 	actions={memexActions}
@@ -64,7 +58,7 @@
 		{#if page.data.memex}
 			<a
 				class="icon center"
-				href={home}
+				href={resolve('/[id=uuid]', { id: page.data.memex.id })}
 				aria-label={t('nav.chat')}
 				aria-current={page.route.id === '/[id=uuid]' ? 'page' : undefined}
 			>
