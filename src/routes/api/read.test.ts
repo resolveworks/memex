@@ -48,6 +48,26 @@ describe('GET /:id', () => {
 		});
 	});
 
+	it('serves the same summary and API link as Markdown without entry text', async () => {
+		const id = create('Dinner plans', 'en');
+		remember(id, 'Sushi on Fridays');
+		wonder(id, 'Which sushi?');
+		const event = urlEvent(`/${id}`, id);
+		event.request.headers.set('accept', 'text/markdown');
+
+		const response = await summary(event);
+		expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
+		const body = await response.text();
+		expect(body).toContain('# Dinner plans');
+		expect(body).toContain('Language: en');
+		expect(body).toContain('Memories: 1');
+		expect(body).toContain('Open questions: 1');
+		expect(body).toContain('sushi (2)');
+		expect(body).toContain('http://memex.test/openapi.json');
+		expect(body).not.toContain('Sushi on Fridays');
+		expect(body).not.toContain('Which sushi?');
+	});
+
 	it('filters terms with the memex language stopwords', async () => {
 		const id = create('Essenspläne', 'de');
 		remember(id, 'Der the Hund');

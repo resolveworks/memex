@@ -23,6 +23,27 @@ const resolve: Parameters<Handle>[0]['resolve'] = async (_, opts) => {
 };
 
 describe('the server handle hook', () => {
+	it.each([
+		['text/markdown, text/html;q=0.9, */*;q=0.1', true],
+		['text/html;q=0.5, text/markdown', true],
+		['text/markdown, */*', true],
+		['text/html, text/markdown', false],
+		['text/markdown;q=0.5, application/json', false],
+		['text/markdown;q=0, */*', false],
+		['text/markdown;q=0.5, */*', false],
+		['*/*', false]
+	])(
+		'only overrides SvelteKit routing when Markdown is preferred: %s',
+		async (accept, markdown) => {
+			const event = visit(new FakeCookies(), { accept }, '/[id=uuid]');
+			const response = await handle({
+				event,
+				resolve: async ({ request }) => new Response(request.headers.get('accept'))
+			});
+			expect(await response.text()).toBe(markdown ? 'text/markdown' : accept);
+		}
+	);
+
 	it('links the Memex URL to its machine-readable API description', async () => {
 		const event = visit(new FakeCookies(), {}, '/[id=uuid]');
 		const response = await handle({ event, resolve });

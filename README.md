@@ -32,6 +32,6 @@ One person, or a group. A private memory for yourself, or a shared one for frien
 
 ## Using Memex from an agent
 
-Give the agent the same link you'd share with a person. A `GET` with `Accept: application/json` returns the Memex title, language, counts, common terms and an `openapi` URL. The `Link` response header also points to the OpenAPI description at `/openapi.json` with `rel="service-desc"`.
+Give the agent the same link you'd share with a person. A `GET` with `Accept: application/json` returns the Memex title, language, counts, common terms and an `openapi` URL. Use `Accept: text/markdown` for the same summary in Markdown. The `Link` response header also points to the OpenAPI description at `/openapi.json` with `rel="service-desc"`.
 
 Use `search` without a query for all current memories and open questions, or repeat `q` to search for several terms. The other operations are `remember`, `revise`, `forget`, `wonder` and `answer`. Anyone with the link can change the shared contents.
