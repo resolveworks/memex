@@ -18,6 +18,31 @@ describe('search', () => {
 		expect(hits.questions.map((question) => question.text)).toEqual(['What about TACOS?']);
 	});
 
+	it.each([
+		['Évora', 'Évora'],
+		['Łódź', 'łódź'],
+		['София', 'софия'],
+		['Αθήνα', 'αθήνα'],
+		['Straße', 'STRASSE'],
+		['STRASSE', 'Straße'],
+		['Κόσμος', 'ΚΌΣ'],
+		['Malmö', 'Malmo\u0308'],
+		['Malmo\u0308', 'Malmö']
+	])('finds %s with %s without changing the stored text', (text, query) => {
+		const memex = create('Places', 'en');
+		const memory = remember(memex, text);
+
+		expect(search(memex, [query]).memories).toEqual([memory]);
+	});
+
+	it('keeps accents significant in substring searches', () => {
+		const memex = create('Platser', 'sv');
+		const question = wonder(memex, 'När åker vi till Malmö?');
+
+		expect(search(memex, ['MALMÖ']).questions).toEqual([question]);
+		expect(search(memex, ['malmo']).questions).toEqual([]);
+	});
+
 	it('splits queries on punctuation, so "pizza-party" matches "Pizza on Friday"', () => {
 		const memex = create('Food', 'en');
 		remember(memex, 'Pizza on Friday');

@@ -1,8 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { drizzle } from 'drizzle-orm/node-sqlite';
-import { migrate } from 'drizzle-orm/node-sqlite/migrator';
+import { connect } from './connect';
 
 const file = resolve('data/memex.db');
 mkdirSync(dirname(file), { recursive: true });
@@ -10,6 +9,4 @@ mkdirSync(dirname(file), { recursive: true });
 const client = new DatabaseSync(file);
 client.exec('PRAGMA journal_mode = WAL');
 
-export const db = drizzle({ client });
-
-migrate(db, { migrationsFolder: resolve('drizzle') });
+export const db = connect(client);

@@ -5,7 +5,7 @@ import { PAGE_SIZE } from '#lib/page.js';
 import { db } from './db';
 import { revisions } from './db/schema';
 import type { Memory, Question, SearchResults } from './schemas';
-import { tokenize } from './tokenize';
+import { searchKey, tokenize } from './tokenize';
 
 type Revision = typeof revisions.$inferSelect;
 
@@ -87,7 +87,7 @@ interface Choice {
  * counting so a page and its total always agree.
  */
 function conditions({ kind, includeDeleted = false, queries = [] }: Choice) {
-	const terms = queries.flatMap(tokenize);
+	const terms = queries.flatMap(tokenize).map(searchKey);
 	return sql`
 		w.rn = 1
 		${kind === undefined ? sql`` : sql`and w.kind = ${kind}`}
@@ -100,7 +100,7 @@ function conditions({ kind, includeDeleted = false, queries = [] }: Choice) {
 			terms.length === 0
 				? sql``
 				: sql`and (${sql.join(
-						terms.map((term) => sql`instr(lower(w.text), ${term}) > 0`),
+						terms.map((term) => sql`instr(casefold(w.text), ${term}) > 0`),
 						sql` or `
 					)})`
 		}
@@ -431,7 +431,7 @@ export function terms(memexId: string, language: string, limit: number): TermCou
 
 	const counts = new Map<string, number>();
 	for (const { row } of resolve(memexId)) {
-		for (const term of new Set(tokenize(row.text))) {
+		for (const term of new Set(tokenize(row.text.toLowerCase()))) {
 			if (stop.has(term)) continue;
 			counts.set(term, (counts.get(term) ?? 0) + 1);
 		}
