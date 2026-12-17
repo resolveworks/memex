@@ -267,26 +267,39 @@ export function wonder(memexId: string, text: string): Question {
 	return toQuestion({ row, made: createdAt });
 }
 
-/** Stores a fact that settles a recorded question. */
+export class QuestionAlreadySettled extends Error {}
+
+/** Stores a fact and settles a recorded question in the same write. */
 export function answer(memexId: string, question: string, text: string): Memory {
-	if (resolveById(memexId, question)?.row.kind !== 'question') {
-		throw new Error(`No question with id "${question}".`);
-	}
+	const settlement = sql`
+		select entity_id as id from revisions
+		where memex_id = ${memexId} and kind = 'memory' and answers = ${question}
+		order by seq desc limit 1
+	`;
 	const createdAt = now();
 	const row = db
-		.insert(revisions)
-		.values({
-			entityId: randomUUID(),
-			memexId,
-			kind: 'memory',
-			text,
-			answers: question,
-			createdAt,
-			deletedAt: null
-		})
+		.insert(revisions, 'entityId', 'memexId', 'kind', 'text', 'answers', 'createdAt')
+		.select(
+			sql`
+			select ${randomUUID()}, ${memexId}, 'memory', ${text}, ${question}, ${createdAt}
+			where exists (
+				select 1 from revisions
+				where memex_id = ${memexId} and entity_id = ${question}
+					and kind = 'question' and deleted_at is null
+			) and not exists (${settlement})
+		`
+		)
 		.returning()
 		.get();
-	return toMemory({ row, made: createdAt });
+	if (row) return toMemory({ row, made: createdAt });
+
+	const memory = db.get<{ id: string }>(settlement);
+	if (memory) {
+		throw new QuestionAlreadySettled(
+			`Question "${question}" is already settled by memory "${memory.id}".`
+		);
+	}
+	throw new Error(`No question with id "${question}".`);
 }
 
 /** Replaces an entity's text with a new revision, keeping its identity. */

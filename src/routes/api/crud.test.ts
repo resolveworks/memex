@@ -90,6 +90,20 @@ describe('POST /api/:id/answer', () => {
 		expect(memory.answers).toBe(question.id);
 	});
 
+	it('returns 409 to a second submitter, identifying the answering memory', async () => {
+		const id = create('Dinner plans', 'en');
+		const asked = await wonder(event(post({ text: 'When is sushi day?' }), id));
+		const { id: question } = await asked.json();
+		const response = await answer(event(post({ question, text: 'Fridays' }), id));
+		const memory = await response.json();
+
+		await expect(answer(event(post({ question, text: 'Saturdays' }), id))).rejects.toMatchObject({
+			status: 409,
+			body: { message: `Question "${question}" is already settled by memory "${memory.id}".` }
+		});
+		expect(list(id)).toMatchObject([{ id: memory.id, kind: 'memory', text: 'Fridays' }]);
+	});
+
 	it('rejects an unknown question id', async () => {
 		const id = create('Dinner plans', 'en');
 		const unknown = randomUUID();

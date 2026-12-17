@@ -28,7 +28,8 @@ function post(
 		parameters: Type.TObject;
 		structuredOutputSchema?: Type.TSchema;
 	},
-	status: number
+	status: number,
+	errors: Record<number, { description: string }> = {}
 ) {
 	return {
 		[`/api/{id}/${name}`]: {
@@ -42,7 +43,8 @@ function post(
 						? { description: 'Saved entry.', content: json(structuredOutputSchema) }
 						: { description: 'Entry forgotten.' },
 					400: { description: 'Invalid request body.' },
-					404: notFound
+					404: notFound,
+					...errors
 				}
 			}
 		}
@@ -81,7 +83,12 @@ export function GET() {
 			},
 			...post(remember, 201),
 			...post(wonder, 201),
-			...post(answer, 201),
+			...post(answer, 201, {
+				409: {
+					description:
+						'The question is already settled, even if its answering memory was forgotten. The error identifies that memory. Use revise to correct a live answering memory rather than answering again.'
+				}
+			}),
 			...post(revise, 200),
 			...post(forget, 204)
 		}

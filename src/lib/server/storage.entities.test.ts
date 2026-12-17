@@ -64,6 +64,39 @@ describe('entity storage', () => {
 			expect(search(memex, []).questions).toEqual([]);
 		});
 
+		it('rejects a second answer but lets a correction revise the first answer', () => {
+			const question = wonder(memex, 'When is pizza?');
+			const memory = answer(memex, question.id, 'Pizza on Friday');
+
+			expect(() => answer(memex, question.id, 'Pizza on Saturday')).toThrow(
+				`Question "${question.id}" is already settled by memory "${memory.id}".`
+			);
+			expect(search(memex, []).memories).toEqual([memory]);
+
+			const revised = revise(memex, memory.id, 'Pizza on Saturday');
+
+			expect(revised).toMatchObject({
+				id: memory.id,
+				text: 'Pizza on Saturday',
+				answers: question.id
+			});
+			expect(search(memex, [])).toEqual({ memories: [revised], questions: [] });
+		});
+
+		it('cannot answer a question outside the memex, a dismissed question, or a memory', () => {
+			const foreign = wonder(create('Other plans', 'en'), 'Who is cooking?');
+			const dismissed = wonder(memex, 'When is pizza?');
+			const memory = remember(memex, 'Pizza on Friday');
+			forget(memex, dismissed.id);
+
+			for (const { id } of [foreign, dismissed, memory]) {
+				expect(() => answer(memex, id, 'Pizza on Saturday')).toThrow(
+					`No question with id "${id}".`
+				);
+			}
+			expect(search(memex, [])).toEqual({ memories: [memory], questions: [] });
+		});
+
 		it('throws for an unknown question id', () => {
 			const id = randomUUID();
 			expect(() => answer(memex, id, 'Pizza on Friday')).toThrow(`No question with id "${id}".`);
@@ -140,7 +173,10 @@ describe('entity storage', () => {
 
 			forget(memex, memory.id);
 
-			expect(search(memex, []).questions).toEqual([]);
+			expect(() => answer(memex, question.id, 'Pizza on Saturday')).toThrow(
+				`Question "${question.id}" is already settled by memory "${memory.id}".`
+			);
+			expect(search(memex, [])).toEqual({ memories: [], questions: [] });
 		});
 	});
 
