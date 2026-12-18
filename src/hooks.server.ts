@@ -32,6 +32,13 @@ function prefersMarkdown(accept: string) {
 	});
 }
 
+const noscript = `<noscript lang="en">
+	<p>Memex chat requires JavaScript.</p>
+	<p>For a summary of this Memex, request this URL with <code>Accept: text/markdown</code>
+	or <code>Accept: application/json</code>.</p>
+	<p>See the <a href="/openapi.json">OpenAPI description</a> to search and manage memories and open questions.</p>
+</noscript>`;
+
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.locale = readLocale(event.cookies, event.request);
 	const memex = event.route.id === '/[id=uuid]';
@@ -42,9 +49,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 		if (accept && prefersMarkdown(accept)) headers.set('accept', 'text/markdown');
 	}
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) => html.replace('%lang%', event.locals.locale)
+		transformPageChunk: ({ html }) =>
+			html.replace('%lang%', event.locals.locale).replace('%noscript%', memex ? noscript : '')
 	});
 	if (memex) {
+		response.headers.append('Link', `</${event.params.id}>; rel="alternate"; type="text/markdown"`);
 		response.headers.append('Link', '</openapi.json>; rel="service-desc"');
 	}
 	return response;

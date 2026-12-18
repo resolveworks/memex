@@ -1,16 +1,19 @@
 import type { Cookies, RequestEvent } from '@sveltejs/kit';
 import type { Handle, ResolveOptions } from '@sveltejs/kit/hooks';
 import { describe, expect, it } from 'vitest';
+import page from './app.html?raw';
 import { handle } from './hooks.server';
 import { FakeCookies } from './tests/cookies';
 
-const page = '<html lang="%lang%"><body>Memex</body></html>';
+const id = '12345678-1234-1234-1234-123456789abc';
 
 function visit(cookies: Cookies, headers: Record<string, string> = {}, route = '/'): RequestEvent {
+	const memex = route === '/[id=uuid]';
 	return {
 		cookies,
+		params: memex ? { id } : {},
 		route: { id: route },
-		request: new Request('http://memex.test/', { headers }),
+		request: new Request(`http://memex.test/${memex ? id : ''}`, { headers }),
 		locals: { locale: '' }
 	} as RequestEvent;
 }
@@ -44,23 +47,36 @@ describe('the server handle hook', () => {
 		}
 	);
 
-	it('links the Memex URL to its machine-readable API description', async () => {
-		const event = visit(new FakeCookies(), {}, '/[id=uuid]');
+	it('advertises the Markdown summary and API without running JavaScript', async () => {
+		const event = visit(new FakeCookies(), { accept: 'text/html' }, '/[id=uuid]');
 		const response = await handle({ event, resolve });
-		expect(response.headers.get('link')).toBe('</openapi.json>; rel="service-desc"');
+		const links = response.headers.get('link');
+		expect(links).toContain(`</${id}>; rel="alternate"; type="text/markdown"`);
+		expect(links).toContain('</openapi.json>; rel="service-desc"');
+
+		const hint = (await response.text()).match(/<noscript.*?<\/noscript>/s)?.[0];
+		expect(hint).toContain('Accept: text/markdown');
+		expect(hint).toContain('Accept: application/json');
+		expect(hint).toContain('href="/openapi.json"');
+	});
+
+	it('does not advertise a Memex summary on the home page', async () => {
+		const response = await handle({ event: visit(new FakeCookies()), resolve });
+		expect(response.headers.has('link')).toBe(false);
+		expect(await response.text()).not.toContain('Accept: text/markdown');
 	});
 
 	it('sets the locale from the cookie, preferring it over accept-language', async () => {
 		const event = visit(new FakeCookies({ locale: 'cs' }), { 'accept-language': 'de' });
 		const response = await handle({ event, resolve });
 		expect(event.locals.locale).toBe('cs');
-		expect(await response.text()).toBe('<html lang="cs"><body>Memex</body></html>');
+		expect(await response.text()).toContain('<html lang="cs">');
 	});
 
 	it('falls back to accept-language when there is no cookie', async () => {
 		const event = visit(new FakeCookies(), { 'accept-language': 'sv-SE,sv' });
 		const response = await handle({ event, resolve });
 		expect(event.locals.locale).toBe('sv');
-		expect(await response.text()).toBe('<html lang="sv"><body>Memex</body></html>');
+		expect(await response.text()).toContain('<html lang="sv">');
 	});
 });
